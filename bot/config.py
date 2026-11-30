@@ -51,6 +51,9 @@ class Config:
     referral_views: int = 2
     bot_username: str = ""
     notify_hours: int = 3
+    referral_goal: int = 5
+    admin_contact: str = "polinixxe"
+    push_delete_old: bool = True
 
     def is_admin(self, user_id: int) -> bool:
         return user_id in self.admin_ids
@@ -160,4 +163,7 @@ def load_config() -> Config:
         referral_views=_int("REFERRAL_VIEWS", 2),
         bot_username=(_env("BOT_USERNAME") or "").lstrip("@"),
         notify_hours=_int("NOTIFY_HOURS", 3),
+        referral_goal=_int("REFERRAL_GOAL", 5),
+        admin_contact=(_env("ADMIN_CONTACT") or "polinixxe").lstrip("@"),
+        push_delete_old=(_env("PUSH_DELETE_OLD") or "1") in ("1", "true", "yes"),
     )

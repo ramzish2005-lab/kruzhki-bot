@@ -105,7 +105,9 @@ CREATE TABLE IF NOT EXISTS push_notifications (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id    INTEGER NOT NULL,
     text_key   TEXT NOT NULL,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    message_id INTEGER,
+    active     INTEGER NOT NULL DEFAULT 1
 );
 
 CREATE TABLE IF NOT EXISTS free_grants (
@@ -231,6 +233,20 @@ class Database:
         for name, ddl in new_columns.items():
             if name not in existing:
                 await self.conn.execute(f"ALTER TABLE users ADD COLUMN {name} {ddl}")
+
+        # Напоминания: id сообщения и флаг «ещё актуально».
+        async with self.conn.execute("PRAGMA table_info(push_notifications)") as cur:
+            push_columns = {row["name"] for row in await cur.fetchall()}
+        if push_columns:
+            if "message_id" not in push_columns:
+                await self.conn.execute(
+                    "ALTER TABLE push_notifications ADD COLUMN message_id INTEGER"
+                )
+            if "active" not in push_columns:
+                await self.conn.execute(
+                    "ALTER TABLE push_notifications "
+                    "ADD COLUMN active INTEGER NOT NULL DEFAULT 1"
+                )
 
     async def close(self) -> None:
         if self._conn is not None:
@@ -642,6 +658,40 @@ class Database:
         )
         await self.conn.commit()
         return int(cur.lastrowid or 0)
+
+    async def deactivate_pushes(self, user_id: int) -> list[int]:
+        """Гасит прошлые напоминания и возвращает id их сообщений для удаления."""
+        async with self.conn.execute(
+            "SELECT id, message_id FROM push_notifications "
+            "WHERE user_id = ? AND active = 1",
+            (user_id,),
+        ) as cur:
+            rows = await cur.fetchall()
+
+        message_ids = [int(r["message_id"]) for r in rows if r["message_id"]]
+        if rows:
+            await self.conn.execute(
+                "UPDATE push_notifications SET active = 0 "
+                "WHERE user_id = ? AND active = 1",
+                (user_id,),
+            )
+            await self.conn.commit()
+        return message_ids
+
+    async def set_push_message(self, notification_id: int, message_id: int) -> None:
+        await self.conn.execute(
+            "UPDATE push_notifications SET message_id = ? WHERE id = ?",
+            (message_id, notification_id),
+        )
+        await self.conn.commit()
+
+    async def push_is_active(self, notification_id: int, user_id: int) -> bool:
+        async with self.conn.execute(
+            "SELECT active FROM push_notifications WHERE id = ? AND user_id = ?",
+            (notification_id, user_id),
+        ) as cur:
+            row = await cur.fetchone()
+        return bool(row and row["active"])
 
     async def claim_notification(self, user_id: int, notification_id: int) -> bool:
         """Отмечает кнопку нажатой. False — уже использовалась."""

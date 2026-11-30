@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -95,6 +96,30 @@ SETTINGS: tuple[Setting, ...] = (
         hint="Раз в сколько часов бот сам пишет пользователям",
     ),
     Setting(
+        key="PUSH_DELETE_OLD",
+        attr="push_delete_old",
+        label="Удалять старое напоминание",
+        kind="bool",
+        hint="1 — старое сообщение удаляется, 0 — остаётся, но кнопка гаснет",
+    ),
+    Setting(
+        key="REFERRAL_GOAL",
+        attr="referral_goal",
+        label="Друзей для награды",
+        kind="int",
+        minimum=1,
+        maximum=1000,
+        hint="Сколько друзей нужно пригласить, чтобы получить награду",
+    ),
+    Setting(
+        key="ADMIN_CONTACT",
+        attr="admin_contact",
+        label="Контакт админа",
+        kind="text",
+        maximum=64,
+        hint="Username без @ — кому писать за наградой",
+    ),
+    Setting(
         key="FEED_INCLUDE_OWN",
         attr="feed_include_own",
         label="Показывать свои кружки",
@@ -116,6 +141,16 @@ def parse_value(setting: Setting, raw: str) -> Any:
         if text in ("0", "нет", "no", "n", "выкл", "off", "false"):
             return False
         raise SettingError("Напиши 1 (включить) или 0 (выключить)")
+
+    if setting.kind == "text":
+        value = raw.strip().lstrip("@")
+        if not value:
+            raise SettingError("Нужно непустое значение")
+        if len(value) > setting.maximum:
+            raise SettingError(f"Максимум: {setting.maximum} символов")
+        if not re.fullmatch(r"[A-Za-z0-9_]+", value):
+            raise SettingError("Только латиница, цифры и _ (username без @)")
+        return value
 
     try:
         number = int(text)

@@ -58,20 +58,35 @@ async def seconds_until_next(db: Database, cfg: Config) -> int:
 
 
 async def notify_user(bot: Bot, db: Database, cfg: Config, user_id: int) -> bool:
-    """Отправляет одно напоминание. True — если доставлено."""
+    """Отправляет одно напоминание. True — если доставлено.
+
+    Перед новым напоминанием старое гасится (кнопка перестаёт работать)
+    и, если включено, удаляется из чата — чтобы не копился мусор.
+    """
     if await db.unseen_count(user_id, cfg.feed_include_own) == 0:
         return False  # нечего показывать — не тревожим зря
+
+    # Прошлые напоминания этого пользователя больше не действуют.
+    old_messages = await db.deactivate_pushes(user_id)
+    if cfg.push_delete_old:
+        for message_id in old_messages:
+            try:
+                await bot.delete_message(chat_id=user_id, message_id=message_id)
+            except Exception as exc:  # noqa: BLE001 - сообщение могли уже удалить
+                log.debug("Старое напоминание %s не удалилось: %s", message_id, exc)
 
     message = random.choice(texts.PUSH_MESSAGES)
     notification_id = await db.create_notification(user_id, message[:40])
 
     try:
-        await bot.send_message(
+        sent = await bot.send_message(
             user_id,
             message,
             reply_markup=push_kb(notification_id),
             disable_web_page_preview=True,
         )
+        if getattr(sent, "message_id", None):
+            await db.set_push_message(notification_id, sent.message_id)
         return True
     except TelegramRetryAfter as exc:
         log.warning("Flood limit, ждём %s сек", exc.retry_after)

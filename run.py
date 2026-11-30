@@ -23,6 +23,7 @@ from bot.handlers import (
     payments,
     push as push_handler,
     referrals,
+    rewards,
     settings as settings_handler,
     sponsors,
     start,
@@ -67,6 +68,7 @@ def build_dispatcher(cfg: Config, db: Database) -> Dispatcher:
     dp.include_router(admin.router)
     dp.include_router(settings_handler.router)
     dp.include_router(referrals.router)
+    dp.include_router(rewards.router)
     dp.include_router(push_handler.router)
     dp.include_router(moderation.router)
     dp.include_router(payments.router)

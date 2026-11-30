@@ -38,6 +38,8 @@ def main() -> int:
         "REFERRAL_VIEWS",
         "BOT_USERNAME",
         "NOTIFY_HOURS",
+        "REFERRAL_GOAL",
+        "ADMIN_CONTACT",
         "PAYMENT_MODE",
         "PAY_PACK_SIZE",
         "PAY_PACK_STARS",

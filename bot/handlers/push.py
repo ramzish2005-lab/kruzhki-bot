@@ -33,6 +33,17 @@ async def on_push_button(
         await call.answer(texts.PUSH_NOT_YOURS, show_alert=True)
         return
 
+    # Старые напоминания больше не действуют — иначе копится стопка
+    # «бесплатных» кнопок, и чат превращается в свалку.
+    if not await db.push_is_active(callback_data.notification_id, user.user_id):
+        await call.answer(texts.PUSH_EXPIRED, show_alert=True)
+        if call.message:
+            try:
+                await call.message.edit_reply_markup(reply_markup=None)
+            except Exception:  # noqa: BLE001
+                pass
+        return
+
     if not await db.claim_notification(user.user_id, callback_data.notification_id):
         await call.answer(texts.PUSH_ALREADY_USED, show_alert=True)
         return

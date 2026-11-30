@@ -15,7 +15,7 @@ from . import texts
 
 
 class MenuCB(CallbackData, prefix="menu"):
-    action: str  # feed | submit | status | help | refs
+    action: str  # feed | submit | status | help | refs | reward
 
 
 class CheckSubCB(CallbackData, prefix="sub"):
@@ -54,8 +54,32 @@ def main_menu() -> InlineKeyboardMarkup:
     builder.button(text="▶️ Смотреть кружки", callback_data=MenuCB(action="feed"))
     builder.button(text="📤 Отправить кружок", callback_data=MenuCB(action="submit"))
     builder.button(text="👥 Пригласить друга", callback_data=MenuCB(action="refs"))
+    builder.button(text="🏆 Получить награду", callback_data=MenuCB(action="reward"))
     builder.button(text="📊 Мои просмотры", callback_data=MenuCB(action="status"))
-    builder.adjust(2, 1, 1)
+    builder.adjust(2, 2, 1)
+    return builder.as_markup()
+
+
+def reward_kb(admin_contact: str, ready: bool, link: str | None = None) -> InlineKeyboardMarkup:
+    """Экран награды: позвать друга или написать админу."""
+    builder = InlineKeyboardBuilder()
+    if ready:
+        builder.row(
+            InlineKeyboardButton(
+                text=f"✍️ Написать @{admin_contact}",
+                url=f"https://t.me/{admin_contact}",
+            )
+        )
+    elif link:
+        builder.row(
+            InlineKeyboardButton(
+                text="👥 Пригласить друга",
+                callback_data=MenuCB(action="refs").pack(),
+            )
+        )
+    builder.row(
+        InlineKeyboardButton(text="◀️ В меню", callback_data=MenuCB(action="status").pack())
+    )
     return builder.as_markup()
 
 
@@ -63,7 +87,7 @@ def reply_menu(is_admin: bool = False) -> ReplyKeyboardMarkup:
     rows = [
         [KeyboardButton(text="▶️ Смотреть кружки")],
         [KeyboardButton(text="📤 Отправить кружок"), KeyboardButton(text="📊 Мои просмотры")],
-        [KeyboardButton(text="👥 Пригласить друга")],
+        [KeyboardButton(text="👥 Пригласить друга"), KeyboardButton(text="🏆 Получить награду")],
     ]
     if is_admin:
         rows.append([KeyboardButton(text="⚙️ Настройки")])

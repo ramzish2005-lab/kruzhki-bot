@@ -205,5 +205,113 @@ class TestPushSchedule(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await seconds_until_next(self.db, self.cfg), FIRST_PUSH_DELAY)
 
 
+class TestPushCleanup(unittest.IsolatedAsyncioTestCase):
+    """Старые напоминания не должны копиться и не должны срабатывать."""
+
+    async def asyncSetUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.db = Database(Path(self._tmp.name) / "clean.db")
+        await self.db.connect()
+        self.cfg = make_config(Path(self._tmp.name) / "clean.db")
+        self.session = FakeSession()
+        self.bot = Bot(token="123:token", session=self.session)
+        self.deleted: list[tuple[int, int]] = []
+        self.sent_notes: list[str] = []
+
+        async def fake_delete_message(chat_id, message_id):
+            self.deleted.append((chat_id, message_id))
+            return True
+
+        async def fake_send_video_note(chat_id, video_note, reply_markup=None):
+            self.sent_notes.append(video_note)
+            return None
+
+        self.bot.delete_message = fake_delete_message  # type: ignore[assignment]
+        self.bot.send_video_note = fake_send_video_note  # type: ignore[assignment]
+
+    async def asyncTearDown(self) -> None:
+        await self.bot.session.close()
+        await self.db.close()
+        self._tmp.cleanup()
+
+    async def add_video(self, uniq: str = "U1") -> None:
+        video = await self.db.create_video(4242, f"FILE_{uniq}", uniq, 8)
+        await self.db.publish_video(video.id, 9001)
+
+    async def test_second_push_deletes_first(self):
+        await self.db.touch_user(USER_ID, None, "U", 3)
+        await self.add_video()
+        await self.add_video(uniq="U2")
+
+        await notify_user(self.bot, self.db, self.cfg, USER_ID)
+        await notify_user(self.bot, self.db, self.cfg, USER_ID)
+
+        self.assertTrue(self.deleted, "старое напоминание должно удаляться")
+
+    async def test_old_button_stops_working(self):
+        await self.db.touch_user(USER_ID, None, "U", 0)
+        await self.add_video()
+        await self.add_video(uniq="U2")
+
+        first = await self.db.create_notification(USER_ID, "first")
+        # Приходит второе напоминание — первое гасится.
+        await self.db.deactivate_pushes(USER_ID)
+        second = await self.db.create_notification(USER_ID, "second")
+
+        self.assertFalse(await self.db.push_is_active(first, USER_ID))
+        self.assertTrue(await self.db.push_is_active(second, USER_ID))
+
+        call = self.callback(first)
+        await on_push_button(
+            call, PushCB(notification_id=first), self.bot, self.db, self.cfg
+        )
+
+        self.assertEqual(self.sent_notes, [], "по старой кнопке кружок не выдаётся")
+
+    async def test_latest_button_works(self):
+        await self.db.touch_user(USER_ID, None, "U", 0)
+        await self.add_video()
+        await self.add_video(uniq="U2")
+
+        await self.db.create_notification(USER_ID, "first")
+        await self.db.deactivate_pushes(USER_ID)
+        latest = await self.db.create_notification(USER_ID, "second")
+
+        call = self.callback(latest)
+        await on_push_button(
+            call, PushCB(notification_id=latest), self.bot, self.db, self.cfg
+        )
+
+        self.assertEqual(len(self.sent_notes), 1)
+
+    async def test_delete_old_disabled_keeps_message(self):
+        await self.db.touch_user(USER_ID, None, "U", 3)
+        await self.add_video()
+        await self.add_video(uniq="U3")
+        self.cfg.push_delete_old = False
+
+        await notify_user(self.bot, self.db, self.cfg, USER_ID)
+        await notify_user(self.bot, self.db, self.cfg, USER_ID)
+
+        self.assertEqual(self.deleted, [], "при выключенной настройке не удаляем")
+        # Но старая кнопка всё равно погашена.
+        rows = await self.db.push_recipients()
+        self.assertTrue(rows)
+
+    def callback(self, notification_id: int) -> CallbackQuery:
+        message = Message(
+            message_id=1,
+            date=datetime.now(timezone.utc),
+            chat=Chat(id=USER_ID, type="private"),
+        ).as_(self.bot)
+        return CallbackQuery(
+            id="cb2",
+            from_user=TgUser(id=USER_ID, is_bot=False, first_name="U"),
+            chat_instance="ci",
+            data=PushCB(notification_id=notification_id).pack(),
+            message=message,
+        ).as_(self.bot)
+
+
 if __name__ == "__main__":
     unittest.main()

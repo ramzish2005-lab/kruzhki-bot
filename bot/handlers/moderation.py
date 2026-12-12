@@ -53,6 +53,11 @@ async def approve(
         except TelegramBadRequest as exc:
             log.warning("Не удалось сохранить кружок в хранилище: %s", exc)
 
+    # Если у автора есть профиль — кружок попадает и туда.
+    author_profile = await db.get_profile_by_owner(video.author_id)
+    if author_profile is not None:
+        await db.attach_video_to_profile(author_profile.id, video.id)
+
     await call.answer(texts.MODERATION_DONE_APPROVE.format(public_id=video.public_id))
     if call.message:
         await _finalize(call, texts.MODERATION_APPROVED, video.public_id)

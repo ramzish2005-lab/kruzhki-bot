@@ -46,6 +46,13 @@ async def on_channel_video_note(message: Message, bot: Bot, db: Database, cfg: C
     )
     await db.publish_video(video.id, cfg.admin_ids[0])
 
+    # Кружок из канала принадлежит владельцу — кладём в его профиль, если он есть.
+    for admin_id in cfg.admin_ids:
+        owner_profile = await db.get_profile_by_owner(admin_id)
+        if owner_profile is not None:
+            await db.attach_video_to_profile(owner_profile.id, video.id)
+            break
+
     log.info("Из канала добавлен кружок #%s (%s)", video.public_id, author)
 
     # Подтверждение тебе: кружок реально попал в ленту.

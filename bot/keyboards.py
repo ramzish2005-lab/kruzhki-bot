@@ -15,7 +15,7 @@ from . import texts
 
 
 class MenuCB(CallbackData, prefix="menu"):
-    action: str  # feed | submit | status | help | refs | reward
+    action: str  # feed | submit | status | help | refs | reward | authors
 
 
 class CheckSubCB(CallbackData, prefix="sub"):
@@ -45,6 +45,11 @@ class PushCB(CallbackData, prefix="push"):
     notification_id: int
 
 
+class AuthorCB(CallbackData, prefix="author"):
+    action: str  # feed | open | buy | mine | create | hide
+    profile_id: int = 0
+
+
 class SponsorCB(CallbackData, prefix="sponsor"):
     index: int
 
@@ -52,11 +57,12 @@ class SponsorCB(CallbackData, prefix="sponsor"):
 def main_menu() -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
     builder.button(text="▶️ Смотреть кружки", callback_data=MenuCB(action="feed"))
+    builder.button(text="🔎 Лента авторов", callback_data=MenuCB(action="authors"))
     builder.button(text="📤 Отправить кружок", callback_data=MenuCB(action="submit"))
     builder.button(text="👥 Пригласить друга", callback_data=MenuCB(action="refs"))
     builder.button(text="🏆 Получить награду", callback_data=MenuCB(action="reward"))
     builder.button(text="📊 Мои просмотры", callback_data=MenuCB(action="status"))
-    builder.adjust(2, 2, 1)
+    builder.adjust(2, 2, 2)
     return builder.as_markup()
 
 
@@ -85,7 +91,7 @@ def reward_kb(admin_contact: str, ready: bool, link: str | None = None) -> Inlin
 
 def reply_menu(is_admin: bool = False) -> ReplyKeyboardMarkup:
     rows = [
-        [KeyboardButton(text="▶️ Смотреть кружки")],
+        [KeyboardButton(text="▶️ Смотреть кружки"), KeyboardButton(text="🔎 Лента авторов")],
         [KeyboardButton(text="📤 Отправить кружок"), KeyboardButton(text="📊 Мои просмотры")],
         [KeyboardButton(text="👥 Пригласить друга"), KeyboardButton(text="🏆 Получить награду")],
     ]
@@ -204,6 +210,104 @@ def push_kb(notification_id: int) -> InlineKeyboardMarkup:
     builder.button(
         text=texts.PUSH_BUTTON,
         callback_data=PushCB(notification_id=notification_id).pack(),
+    )
+    return builder.as_markup()
+
+
+def feed_menu() -> InlineKeyboardMarkup:
+    """Раздел «Лента авторов»."""
+    builder = InlineKeyboardBuilder()
+    builder.button(
+        text="🎬 Смотреть авторов", callback_data=AuthorCB(action="feed").pack()
+    )
+    builder.button(
+        text="👤 Мой профиль", callback_data=AuthorCB(action="mine").pack()
+    )
+    builder.button(text="◀️ В меню", callback_data=MenuCB(action="status").pack())
+    builder.adjust(1)
+    return builder.as_markup()
+
+
+def authors_list(items: list[tuple[int, str, int, int]]) -> InlineKeyboardMarkup:
+    """items: (profile_id, title, price, sales)."""
+    builder = InlineKeyboardBuilder()
+    for profile_id, title, price, sales in items:
+        builder.row(
+            InlineKeyboardButton(
+                text=f"👤 {title} — {price} ⭐ ({sales} продаж)",
+                callback_data=AuthorCB(action="open", profile_id=profile_id).pack(),
+            )
+        )
+    builder.row(
+        InlineKeyboardButton(text="◀️ Назад", callback_data=MenuCB(action="authors").pack())
+    )
+    return builder.as_markup()
+
+
+def profile_kb(
+    profile_id: int, price_label: str, bought: bool, is_owner: bool = False
+) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    if is_owner:
+        builder.row(
+            InlineKeyboardButton(
+                text="✏️ Изменить профиль",
+                callback_data=AuthorCB(action="create").pack(),
+            )
+        )
+        builder.row(
+            InlineKeyboardButton(
+                text="🙈 Скрыть профиль",
+                callback_data=AuthorCB(action="hide", profile_id=profile_id).pack(),
+            )
+        )
+    elif bought:
+        builder.row(
+            InlineKeyboardButton(
+                text="🎬 Смотреть кружки",
+                callback_data=AuthorCB(action="open", profile_id=profile_id).pack(),
+            )
+        )
+    else:
+        builder.row(
+            InlineKeyboardButton(
+                text=f"🛒 Купить доступ — {price_label}",
+                callback_data=AuthorCB(action="buy", profile_id=profile_id).pack(),
+            )
+        )
+    builder.row(
+        InlineKeyboardButton(
+            text="◀️ К авторам", callback_data=AuthorCB(action="feed").pack()
+        )
+    )
+    builder.adjust(1)
+    return builder.as_markup()
+
+
+def my_profile_kb(has_profile: bool) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    if has_profile:
+        builder.row(
+            InlineKeyboardButton(
+                text="👁 Открыть профиль",
+                callback_data=AuthorCB(action="open").pack(),
+            )
+        )
+        builder.row(
+            InlineKeyboardButton(
+                text="✏️ Изменить",
+                callback_data=AuthorCB(action="create").pack(),
+            )
+        )
+    else:
+        builder.row(
+            InlineKeyboardButton(
+                text="➕ Создать профиль",
+                callback_data=AuthorCB(action="create").pack(),
+            )
+        )
+    builder.row(
+        InlineKeyboardButton(text="◀️ Назад", callback_data=MenuCB(action="authors").pack())
     )
     return builder.as_markup()
 

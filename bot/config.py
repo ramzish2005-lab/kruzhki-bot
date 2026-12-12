@@ -54,6 +54,8 @@ class Config:
     referral_goal: int = 5
     admin_contact: str = "polinixxe"
     push_delete_old: bool = True
+    author_share_percent: int = 60
+    profile_min_price: int = 5
 
     def is_admin(self, user_id: int) -> bool:
         return user_id in self.admin_ids
@@ -166,4 +168,6 @@ def load_config() -> Config:
         referral_goal=_int("REFERRAL_GOAL", 5),
         admin_contact=(_env("ADMIN_CONTACT") or "polinixxe").lstrip("@"),
         push_delete_old=(_env("PUSH_DELETE_OLD") or "1") in ("1", "true", "yes"),
+        author_share_percent=_int("AUTHOR_SHARE_PERCENT", 60),
+        profile_min_price=_int("PROFILE_MIN_PRICE", 5),
     )

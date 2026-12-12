@@ -116,6 +116,43 @@ CREATE TABLE IF NOT EXISTS free_grants (
     created_at      TEXT NOT NULL,
     PRIMARY KEY (user_id, notification_id)
 );
+
+CREATE TABLE IF NOT EXISTS profiles (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_id    INTEGER NOT NULL UNIQUE,
+    title       TEXT NOT NULL,
+    bio         TEXT,
+    price_stars INTEGER NOT NULL,
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL,
+    is_active   INTEGER NOT NULL DEFAULT 1,
+    views_total INTEGER NOT NULL DEFAULT 0,
+    sales       INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS profile_purchases (
+    buyer_id   INTEGER NOT NULL,
+    profile_id INTEGER NOT NULL,
+    paid_stars INTEGER NOT NULL,
+    author_cut INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (buyer_id, profile_id)
+);
+
+CREATE TABLE IF NOT EXISTS profile_videos (
+    profile_id INTEGER NOT NULL,
+    video_id   INTEGER NOT NULL,
+    added_at   TEXT NOT NULL,
+    PRIMARY KEY (profile_id, video_id)
+);
+
+CREATE TABLE IF NOT EXISTS coins (
+    user_id    INTEGER PRIMARY KEY,
+    balance    INTEGER NOT NULL DEFAULT 0,
+    earned     INTEGER NOT NULL DEFAULT 0,
+    spent      INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL
+);
 """
 
 
@@ -163,6 +200,18 @@ class Video:
     file_id: str
     duration: int
     status: str
+
+
+@dataclass(frozen=True)
+class Profile:
+    id: int
+    owner_id: int
+    title: str
+    bio: str | None
+    price_stars: int
+    is_active: bool
+    views_total: int
+    sales: int
 
 
 @dataclass(frozen=True)
@@ -713,6 +762,167 @@ class Database:
         ) as cur:
             row = await cur.fetchone()
         return int(row["user_id"]) if row else None
+
+    # -------------------------------------------------------------- profiles
+
+    async def create_profile(
+        self, owner_id: int, title: str, bio: str | None, price_stars: int
+    ) -> Profile:
+        now = iso()
+        await self.conn.execute(
+            "INSERT INTO profiles (owner_id, title, bio, price_stars, created_at, "
+            "updated_at) VALUES (?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(owner_id) DO UPDATE SET title = excluded.title, "
+            "bio = excluded.bio, price_stars = excluded.price_stars, "
+            "updated_at = excluded.updated_at, is_active = 1",
+            (owner_id, title, bio, price_stars, now, now),
+        )
+        await self.conn.commit()
+        profile = await self.get_profile_by_owner(owner_id)
+        assert profile is not None
+        return profile
+
+    @staticmethod
+    def _row_to_profile(row: aiosqlite.Row) -> Profile:
+        return Profile(
+            id=row["id"],
+            owner_id=row["owner_id"],
+            title=row["title"],
+            bio=row["bio"],
+            price_stars=row["price_stars"],
+            is_active=bool(row["is_active"]),
+            views_total=row["views_total"],
+            sales=row["sales"],
+        )
+
+    async def get_profile_by_owner(self, owner_id: int) -> Profile | None:
+        async with self.conn.execute(
+            "SELECT * FROM profiles WHERE owner_id = ?", (owner_id,)
+        ) as cur:
+            row = await cur.fetchone()
+        return self._row_to_profile(row) if row else None
+
+    async def get_profile(self, profile_id: int) -> Profile | None:
+        async with self.conn.execute(
+            "SELECT * FROM profiles WHERE id = ?", (profile_id,)
+        ) as cur:
+            row = await cur.fetchone()
+        return self._row_to_profile(row) if row else None
+
+    async def list_profiles(self, limit: int = 20) -> list[Profile]:
+        async with self.conn.execute(
+            "SELECT * FROM profiles WHERE is_active = 1 "
+            "ORDER BY sales DESC, id DESC LIMIT ?",
+            (limit,),
+        ) as cur:
+            rows = await cur.fetchall()
+        return [self._row_to_profile(row) for row in rows]
+
+    async def set_profile_active(self, owner_id: int, active: bool) -> bool:
+        cur = await self.conn.execute(
+            "UPDATE profiles SET is_active = ?, updated_at = ? WHERE owner_id = ?",
+            (1 if active else 0, iso(), owner_id),
+        )
+        await self.conn.commit()
+        return cur.rowcount > 0
+
+    async def has_profile_purchase(self, buyer_id: int, profile_id: int) -> bool:
+        async with self.conn.execute(
+            "SELECT 1 FROM profile_purchases WHERE buyer_id = ? AND profile_id = ?",
+            (buyer_id, profile_id),
+        ) as cur:
+            return await cur.fetchone() is not None
+
+    async def buy_profile(
+        self, buyer_id: int, profile_id: int, author_cut_percent: int
+    ) -> tuple[Profile, int] | None:
+        """Фиксирует покупку и начисляет автору монеты. None — если уже куплено."""
+        profile = await self.get_profile(profile_id)
+        if profile is None or not profile.is_active:
+            return None
+        if buyer_id == profile.owner_id:
+            return None
+
+        cut = max(0, min(100, author_cut_percent))
+        author_cut = profile.price_stars * cut // 100
+
+        try:
+            await self.conn.execute(
+                "INSERT INTO profile_purchases "
+                "(buyer_id, profile_id, paid_stars, author_cut, created_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (buyer_id, profile_id, profile.price_stars, author_cut, iso()),
+            )
+        except aiosqlite.IntegrityError:
+            await self.conn.rollback()
+            return None
+
+        await self.conn.execute(
+            "UPDATE profiles SET sales = sales + 1 WHERE id = ?", (profile_id,)
+        )
+        await self._add_coins(profile.owner_id, author_cut)
+        await self.conn.commit()
+        return profile, author_cut
+
+    async def attach_video_to_profile(self, profile_id: int, video_id: int) -> None:
+        await self.conn.execute(
+            "INSERT OR IGNORE INTO profile_videos (profile_id, video_id, added_at) "
+            "VALUES (?, ?, ?)",
+            (profile_id, video_id, iso()),
+        )
+        await self.conn.execute(
+            "UPDATE profiles SET views_total = views_total + 1 WHERE id = ?",
+            (profile_id,),
+        )
+        await self.conn.commit()
+
+    async def profile_videos(self, profile_id: int, limit: int = 50) -> list[Video]:
+        async with self.conn.execute(
+            "SELECT v.id, v.public_id, v.author_id, v.file_id, v.duration, v.status "
+            "FROM profile_videos pv JOIN videos v ON v.id = pv.video_id "
+            "WHERE pv.profile_id = ? AND v.status = 'published' "
+            "ORDER BY pv.added_at DESC LIMIT ?",
+            (profile_id, limit),
+        ) as cur:
+            rows = await cur.fetchall()
+        return [
+            Video(
+                id=row["id"],
+                public_id=row["public_id"],
+                author_id=row["author_id"],
+                file_id=row["file_id"],
+                duration=row["duration"],
+                status=row["status"],
+            )
+            for row in rows
+        ]
+
+    # ----------------------------------------------------------------- coins
+
+    async def _add_coins(self, user_id: int, amount: int) -> None:
+        await self.conn.execute(
+            "INSERT INTO coins (user_id, balance, earned, updated_at) "
+            "VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(user_id) DO UPDATE SET "
+            "balance = coins.balance + excluded.balance, "
+            "earned = coins.earned + excluded.earned, "
+            "updated_at = excluded.updated_at",
+            (user_id, amount, amount, iso()),
+        )
+
+    async def add_coins(self, user_id: int, amount: int) -> None:
+        await self._add_coins(user_id, amount)
+        await self.conn.commit()
+
+    async def coin_balance(self, user_id: int) -> tuple[int, int]:
+        """(баланс монет, всего заработано)"""
+        async with self.conn.execute(
+            "SELECT balance, earned FROM coins WHERE user_id = ?", (user_id,)
+        ) as cur:
+            row = await cur.fetchone()
+        if not row:
+            return 0, 0
+        return int(row["balance"]), int(row["earned"])
 
     # ------------------------------------------------------------------ stats
 

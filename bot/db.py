@@ -14,7 +14,6 @@ import secrets
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-
 import aiosqlite
 
 SCHEMA = """
@@ -28,6 +27,7 @@ CREATE TABLE IF NOT EXISTS users (
     free_granted     INTEGER NOT NULL DEFAULT 0,
     bonus_granted    INTEGER NOT NULL DEFAULT 0,
     main_sub_ok      INTEGER NOT NULL DEFAULT 0,
+    main_sub_checked TEXT,
     total_views      INTEGER NOT NULL DEFAULT 0,
     submitted        INTEGER NOT NULL DEFAULT 0,
     approved         INTEGER NOT NULL DEFAULT 0,
@@ -278,6 +278,7 @@ class Database:
             "ref_code": "TEXT",
             "referred_by": "INTEGER",
             "referrals": "INTEGER NOT NULL DEFAULT 0",
+            "main_sub_checked": "TEXT",
         }
         for name, ddl in new_columns.items():
             if name not in existing:
@@ -350,9 +351,31 @@ class Database:
 
     async def set_main_sub(self, user_id: int, ok: bool) -> None:
         await self.conn.execute(
-            "UPDATE users SET main_sub_ok = ? WHERE user_id = ?", (1 if ok else 0, user_id)
+            "UPDATE users SET main_sub_ok = ?, main_sub_checked = ? WHERE user_id = ?",
+            (1 if ok else 0, iso(), user_id),
         )
         await self.conn.commit()
+
+    async def main_sub_fresh(self, user_id: int, ttl_seconds: int) -> bool | None:
+        """Результат недавней проверки подписки или None, если пора перепроверить."""
+        async with self.conn.execute(
+            "SELECT main_sub_ok, main_sub_checked FROM users WHERE user_id = ?",
+            (user_id,),
+        ) as cur:
+            row = await cur.fetchone()
+        if not row or not row["main_sub_checked"]:
+            return None
+
+        try:
+            checked = datetime.fromisoformat(row["main_sub_checked"])
+        except ValueError:
+            return None
+        if checked.tzinfo is None:
+            checked = checked.replace(tzinfo=timezone.utc)
+
+        if datetime.now(timezone.utc) - checked > timedelta(seconds=ttl_seconds):
+            return None
+        return bool(row["main_sub_ok"])
 
     async def grant_bonus_once(self, user_id: int, bonus_views: int) -> bool:
         """Начисляет бонус за спонсоров ровно один раз. True — если начислено сейчас."""

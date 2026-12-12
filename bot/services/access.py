@@ -20,6 +20,10 @@ from ..db import Database, User
 
 log = logging.getLogger(__name__)
 
+# Сколько секунд доверять результату проверки подписки.
+# Без кэша каждое нажатие «Дальше» делало запрос в Telegram — отсюда лаги.
+SUB_CACHE_SECONDS = 300
+
 
 class Gate(str, Enum):
     """Что нужно от пользователя прямо сейчас."""
@@ -61,8 +65,20 @@ async def is_subscribed(bot: Bot, chat_id: int, user_id: int) -> bool:
     return ok
 
 
-async def check_main_subscription(bot: Bot, db: Database, cfg: Config, user_id: int) -> bool:
-    """Проверяет подписку на основной канал и кэширует результат в БД."""
+async def check_main_subscription(
+    bot: Bot, db: Database, cfg: Config, user_id: int, force: bool = False
+) -> bool:
+    """Проверяет подписку на новостной канал.
+
+    Результат кэшируется на SUB_CACHE_SECONDS, чтобы каждое нажатие кнопки
+    не дёргало Telegram API: это главная причина медленных ответов.
+    `force=True` — проверить вживую (кнопка «Проверить подписку», /start).
+    """
+    if not force:
+        cached = await db.main_sub_fresh(user_id, SUB_CACHE_SECONDS)
+        if cached is not None:
+            return cached
+
     ok = await is_subscribed(bot, cfg.main_channel_id, user_id)
     await db.set_main_sub(user_id, ok)
     return ok
@@ -98,20 +114,22 @@ async def missing_sponsors(bot: Bot, cfg: Config, user_id: int) -> list[int]:
 
 
 async def resolve_gate(bot: Bot, db: Database, cfg: Config, user: User) -> Gate:
-    """Определяет текущее состояние доступа пользователя."""
+    """Определяет текущее состояние доступа пользователя.
+
+    Подписку берём из кэша (5 минут): иначе каждое нажатие кнопки в ленте
+    делает запрос в Telegram и ответ задерживается на секунды.
+    """
     if user.blocked:
         return Gate.BLOCKED
 
     if not await check_main_subscription(bot, db, cfg, user.user_id):
         return Gate.MAIN_SUB
 
+    # Дальше Telegram API не нужен — только локальные данные.
     if user.balance > 0:
         return Gate.OK
 
     if cfg.sponsors and cfg.bonus_views > 0 and not user.bonus_granted:
-        # Спонсор считается рабочим, если бот видит канал. Иначе гейт — тупик
-        # (пользователь не сможет выполнить условие никогда).
-        if await any_reachable_sponsor(bot, cfg):
-            return Gate.SPONSORS
+        return Gate.SPONSORS
 
     return Gate.PAYMENT

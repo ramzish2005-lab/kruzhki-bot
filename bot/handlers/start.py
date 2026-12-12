@@ -37,7 +37,7 @@ async def send_start(
 
     # Подписку проверяем при каждом /start, а не только при первом входе:
     # иначе отписавшийся пользователь сохранил бы доступ навсегда.
-    subscribed = await check_main_subscription(bot, db, cfg, user.user_id)
+    subscribed = await check_main_subscription(bot, db, cfg, user.user_id, force=True)
     if not subscribed:
         await message.answer(
             texts.START.format(
@@ -116,7 +116,7 @@ async def cb_status(call: CallbackQuery, bot: Bot, db: Database, cfg: Config) ->
 @router.callback_query(CheckSubCB.filter(F.target == "main"))
 async def cb_check_main(call: CallbackQuery, bot: Bot, db: Database, cfg: Config) -> None:
     user = await ensure_user(call.from_user, db, cfg)
-    ok = await check_main_subscription(bot, db, cfg, user.user_id)
+    ok = await check_main_subscription(bot, db, cfg, user.user_id, force=True)
     if not ok:
         await call.answer(texts.GATE_SUB_NOT_YET, show_alert=True)
         return

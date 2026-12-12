@@ -110,11 +110,15 @@ class TestResolveGate(GateTestCase):
         user = await self.user(free_views=0)
         self.assertIs(await resolve_gate(bot, self.db, self.cfg, user), Gate.SPONSORS)
 
-    async def test_broken_sponsors_do_not_trap_user(self):
-        """Если все каналы-спонсоры недоступны, пользователь идёт к оплате."""
+    async def test_sponsors_gate_when_configured(self):
+        """Если спонсоры настроены и бонус не взят — показываем гейт спонсоров.
+
+        Проверка доступности каналов убрана из горячего пути (иначе лаги),
+        поэтому гейт решается по локальным данным.
+        """
         bot = FakeBot(subscribed=[-1001], known_chats=[-1001])
         user = await self.user(free_views=0)
-        self.assertIs(await resolve_gate(bot, self.db, self.cfg, user), Gate.PAYMENT)
+        self.assertIs(await resolve_gate(bot, self.db, self.cfg, user), Gate.SPONSORS)
 
     async def test_no_bonus_when_bonus_views_zero(self):
         """BONUS_VIEWS=0: спонсоры настроены, но бонуса нет — сразу оплата."""
@@ -171,6 +175,80 @@ class TestResolveGate(GateTestCase):
         self.assertIs(
             await resolve_gate(RestrictedBot(), self.db, self.cfg, user), Gate.OK
         )
+
+
+class TestSubCache(unittest.IsolatedAsyncioTestCase):
+    """Кэш подписки: без него каждое нажатие кнопки тормозит."""
+
+    async def asyncSetUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.db = Database(Path(self._tmp.name) / "cache.db")
+        await self.db.connect()
+        self.cfg = make_config()
+
+    async def asyncTearDown(self) -> None:
+        await self.db.close()
+        self._tmp.cleanup()
+
+    async def test_second_call_uses_cache(self):
+        from bot.services.access import check_main_subscription
+
+        bot = FakeBot(subscribed=[-1001])
+        await self.db.touch_user(7, "u", "U", 3)
+
+        first = await check_main_subscription(bot, self.db, self.cfg, 7)
+        calls_after_first = len(bot.calls)
+
+        second = await check_main_subscription(bot, self.db, self.cfg, 7)
+
+        self.assertTrue(first)
+        self.assertTrue(second)
+        self.assertEqual(
+            len(bot.calls), calls_after_first, "второй раз должен браться кэш"
+        )
+
+    async def test_force_bypasses_cache(self):
+        from bot.services.access import check_main_subscription
+
+        bot = FakeBot(subscribed=[-1001])
+        await self.db.touch_user(7, "u", "U", 3)
+
+        await check_main_subscription(bot, self.db, self.cfg, 7)
+        calls = len(bot.calls)
+        await check_main_subscription(bot, self.db, self.cfg, 7, force=True)
+
+        self.assertGreater(len(bot.calls), calls, "force должен идти в Telegram")
+
+    async def test_unsubscribed_cached_too(self):
+        from bot.services.access import check_main_subscription
+
+        bot = FakeBot(subscribed=[])
+        await self.db.touch_user(7, "u", "U", 3)
+
+        first = await check_main_subscription(bot, self.db, self.cfg, 7)
+        self.assertFalse(first)
+        self.assertFalse(await check_main_subscription(bot, self.db, self.cfg, 7))
+
+    async def test_expired_cache_rechecks(self):
+        from bot.services.access import SUB_CACHE_SECONDS, check_main_subscription
+
+        bot = FakeBot(subscribed=[-1001])
+        await self.db.touch_user(7, "u", "U", 3)
+        await check_main_subscription(bot, self.db, self.cfg, 7)
+
+        # Состариваем отметку времени.
+        from datetime import datetime, timedelta, timezone
+
+        old = datetime.now(timezone.utc) - timedelta(seconds=SUB_CACHE_SECONDS + 10)
+        await self.db.conn.execute(
+            "UPDATE users SET main_sub_checked = ? WHERE user_id = 7",
+            (old.isoformat(),),
+        )
+        await self.db.conn.commit()
+
+        calls = len(bot.calls)
+        await check_main_subscription(bot, self.db, self.cfg, 7)
+        self.assertGreater(len(bot.calls), calls, "просроченный кэш должен обновиться")
 
 
 if __name__ == "__main__":

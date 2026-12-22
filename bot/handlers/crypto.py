@@ -8,7 +8,7 @@ from aiogram import Bot, F, Router
 from aiogram.filters import Command
 from aiogram.types import CallbackQuery, Message
 
-from .. import texts
+from .. import shop, texts
 from ..config import Config
 from ..db import Database
 from ..keyboards import CryptoCB, crypto_invoice_kb
@@ -47,7 +47,16 @@ async def cb_crypto_pay(
     target_id = callback_data.target_id
     views = 0
 
-    if purpose == "profile":
+    if purpose == "shop":
+        pack = shop.find_pack(target_id)
+        if pack is None:
+            await call.answer(texts.CRYPTO_UNAVAILABLE, show_alert=True)
+            return
+        views = pack.views
+        amount = crypto.format_amount(pack.usd(cfg))
+        what = texts.CRYPTO_VIEWS_WHAT.format(views=views)
+        payload = f"shop:{user.user_id}:{views}"
+    elif purpose == "profile":
         profile = await db.get_profile(target_id)
         if profile is None or not profile.is_active:
             await call.answer(texts.PROFILE_HIDDEN_BY_AUTHOR, show_alert=True)

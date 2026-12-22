@@ -39,8 +39,13 @@ class PayCB(CallbackData, prefix="pay"):
 
 class CryptoCB(CallbackData, prefix="crypto"):
     action: str  # pay | check
-    purpose: str = "views"  # views | profile
+    purpose: str = "views"  # views | shop | profile
     target_id: int = 0
+
+
+class ShopCB(CallbackData, prefix="shop"):
+    views: int
+    method: str = "auto"  # auto — выбор способа, stars — сразу счёт в ⭐
 
 
 class SettingsCB(CallbackData, prefix="set"):
@@ -61,6 +66,7 @@ REPLY_BUTTONS: frozenset[str] = frozenset(
         "📊 Мои просмотры",
         "👥 Пригласить друга",
         "🏆 Получить награду",
+        "🛒 Магазин",
         "🏠 Меню",
         "⚙️ Настройки",
         "📈 Статистика",
@@ -84,8 +90,9 @@ def main_menu() -> InlineKeyboardMarkup:
     builder.button(text="📤 Отправить кружок", callback_data=MenuCB(action="submit"))
     builder.button(text="👥 Пригласить друга", callback_data=MenuCB(action="refs"))
     builder.button(text="🏆 Получить награду", callback_data=MenuCB(action="reward"))
+    builder.button(text="🛒 Магазин", callback_data=MenuCB(action="shop"))
     builder.button(text="📊 Мои просмотры", callback_data=MenuCB(action="status"))
-    builder.adjust(2, 2, 2)
+    builder.adjust(2, 2, 2, 1)
     return builder.as_markup()
 
 
@@ -117,6 +124,7 @@ def reply_menu(is_admin: bool = False) -> ReplyKeyboardMarkup:
         [KeyboardButton(text="▶️ Смотреть кружки"), KeyboardButton(text="🔎 Лента авторов")],
         [KeyboardButton(text="📤 Отправить кружок"), KeyboardButton(text="📊 Мои просмотры")],
         [KeyboardButton(text="👥 Пригласить друга"), KeyboardButton(text="🏆 Получить награду")],
+        [KeyboardButton(text="🛒 Магазин")],
     ]
     if is_admin:
         rows.append([KeyboardButton(text="⚙️ Настройки")])
@@ -200,6 +208,38 @@ def no_views_gate(
                 callback_data=CryptoCB(action="pay", purpose="views").pack(),
             )
         )
+    return builder.as_markup()
+
+
+def shop_kb(packs: list[tuple[int, str]]) -> InlineKeyboardMarkup:
+    """Кнопки пакетов магазина: (views, подпись)."""
+    builder = InlineKeyboardBuilder()
+    for views, label in packs:
+        builder.row(
+            InlineKeyboardButton(
+                text=label, callback_data=ShopCB(views=views).pack()
+            )
+        )
+    return builder.as_markup()
+
+
+def shop_choice_kb(
+    views: int, stars_label: str, crypto_label: str
+) -> InlineKeyboardMarkup:
+    """Способ оплаты пакета из магазина: звёзды или крипта."""
+    builder = InlineKeyboardBuilder()
+    builder.row(
+        InlineKeyboardButton(
+            text=f"⭐ Звёздами — {stars_label}",
+            callback_data=ShopCB(views=views, method="stars").pack(),
+        )
+    )
+    builder.row(
+        InlineKeyboardButton(
+            text=f"🪙 Криптой — {crypto_label} (дешевле)",
+            callback_data=CryptoCB(action="pay", purpose="shop", target_id=views).pack(),
+        )
+    )
     return builder.as_markup()
 
 

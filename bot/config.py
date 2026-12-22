@@ -64,6 +64,9 @@ class Config:
     crypto_price: float = 0.3
     crypto_star_rate: float = 0.012
     crypto_testnet: bool = False
+    # Магазин просмотров: курс для показа цен в долларах и звёзд за доллар.
+    shop_usd_rate: float = 90.0
+    shop_stars_per_usd: float = 75.0
 
     def is_admin(self, user_id: int) -> bool:
         return user_id in self.admin_ids
@@ -199,4 +202,6 @@ def load_config() -> Config:
         crypto_price=_float("CRYPTO_PRICE", 0.3),
         crypto_star_rate=_float("CRYPTO_STAR_RATE", 0.012),
         crypto_testnet=(_env("CRYPTO_TESTNET") or "0") in ("1", "true", "yes"),
+        shop_usd_rate=_float("SHOP_USD_RATE", 90.0),
+        shop_stars_per_usd=_float("SHOP_STARS_PER_USD", 75.0),
     )

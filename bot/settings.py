@@ -29,6 +29,7 @@ class Setting:
     hint: str = ""
     upper: bool = False  # text/secret: привести к ВЕРХНЕМУ регистру
     allow_empty: bool = False  # secret: пустое значение разрешено (выключить)
+    choices: tuple[str, ...] = ()  # допустимые значения (для text)
 
     def format(self, value: Any) -> str:
         if self.kind == "bool":
@@ -163,7 +164,11 @@ SETTINGS: tuple[Setting, ...] = (
         kind="text",
         maximum=10,
         upper=True,
-        hint="USDT, TON, BTC, ETH — в чём выставлять счёт",
+        choices=("USDT", "USDC", "TON", "BTC", "ETH", "BNB", "TRX", "SOL"),
+        hint=(
+            "Только крипта: USDT, USDC, TON, BTC, ETH, BNB, TRX, SOL. "
+            "Рубли — это не крипта (для рублей есть звёзды/провайдер)"
+        ),
     ),
     Setting(
         key="CRYPTO_TESTNET",
@@ -222,7 +227,12 @@ def parse_value(setting: Setting, raw: str) -> Any:
                 raise SettingError("Токен: только латиница, цифры и символы : _ . -")
         elif not re.fullmatch(r"[A-Za-z0-9_]+", value):
             raise SettingError("Только латиница, цифры и _ (username без @)")
-        return value.upper() if setting.upper else value
+        result = value.upper() if setting.upper else value
+        if setting.choices and result.upper() not in setting.choices:
+            raise SettingError(
+                "Можно только: " + ", ".join(setting.choices)
+            )
+        return result
 
     if setting.kind == "float":
         try:

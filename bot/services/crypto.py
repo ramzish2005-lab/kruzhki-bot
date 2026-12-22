@@ -75,6 +75,10 @@ class CryptoPay:
             raise CryptoError(f"{method}: {exc}") from exc
 
         if not isinstance(payload, dict) or not payload.get("ok"):
+            error = payload.get("error") if isinstance(payload, dict) else None
+            if isinstance(error, dict):
+                detail = f"{error.get('code', '')} {error.get('name', '')}".strip()
+                raise CryptoError(f"{method}: {detail or error}")
             raise CryptoError(f"{method}: {payload!r}")
         return payload.get("result")
 
@@ -98,6 +102,11 @@ class CryptoPay:
         if not isinstance(result, dict):
             raise CryptoError("getMe: пустой ответ")
         return result
+
+    async def get_balance(self) -> list[dict]:
+        result = await self._call("getBalance")
+        items = result if isinstance(result, list) else []
+        return [item for item in items if isinstance(item, dict)]
 
     async def get_invoices(self, invoice_ids: list[str]) -> list[dict]:
         if not invoice_ids:
@@ -134,6 +143,70 @@ async def verify_token(token: str, testnet: bool = False) -> str:
     result = await client.get_me()
     name = str(result.get("name") or result.get("bot_username") or "CryptoBot")
     return name
+
+
+def mask_token(token: str) -> str:
+    if not token:
+        return "не задан"
+    return f"••••{token[-4:]}" if len(token) > 4 else "••••"
+
+
+def net_label(testnet: bool) -> str:
+    return "testnet (testnet-pay.crypt.bot)" if testnet else "mainnet (pay.crypt.bot)"
+
+
+async def diagnose(cfg: Config, client: CryptoPay | None = None) -> str:
+    """Отчёт для админа: что именно не так с оплатой криптой."""
+    lines = ["🪙 <b>Диагностика @CryptoBot</b>"]
+    lines.append(f"Токен: <b>{mask_token(cfg.crypto_token)}</b>")
+    lines.append(f"Сеть: <b>{net_label(cfg.crypto_testnet)}</b>")
+    lines.append(
+        f"Цена пакета: <b>{format_amount(cfg.crypto_price)} {cfg.crypto_asset}</b>"
+    )
+
+    if not cfg.crypto_token:
+        lines.append("")
+        lines.append("❌ Токен не задан — крипта выключена.")
+        lines.append("Впиши его: /settings → «Токен @CryptoBot».")
+        return "\n".join(lines)
+
+    api = client or CryptoPay(cfg.crypto_token, testnet=cfg.crypto_testnet)
+
+    try:
+        me = await api.get_me()
+    except CryptoError as exc:
+        lines.append("")
+        lines.append(f"❌ getMe: <code>{exc}</code>")
+        lines.append("")
+        lines.append("<b>Что проверить:</b>")
+        lines.append("• токен от @CryptoBot → сеть должна быть <b>mainnet</b> (тестнет = 0)")
+        lines.append("• токен от @CryptoTestnetBot → сеть должна быть <b>testnet</b> (тестнет = 1)")
+        lines.append("• токен скопирован целиком, без пробелов")
+        return "\n".join(lines)
+
+    lines.append(
+        f"Приложение: <b>{me.get('name') or '?'}</b> "
+        f"(@{me.get('bot_username') or '?'})"
+    )
+
+    try:
+        balances = await api.get_balance()
+    except CryptoError as exc:
+        lines.append(f"❌ getBalance: <code>{exc}</code>")
+        return "\n".join(lines)
+
+    if balances:
+        parts = [
+            f"{item.get('currency_code', '?')}: {item.get('available', '0')}"
+            for item in balances
+        ]
+        lines.append("Баланс: " + ", ".join(parts))
+    else:
+        lines.append("Баланс: пусто")
+
+    lines.append("")
+    lines.append("✅ Токен рабочий. Если счёт всё равно не создаётся — пришли текст ошибки.")
+    return "\n".join(lines)
 
 
 # --------------------------------------------------------------- начисление

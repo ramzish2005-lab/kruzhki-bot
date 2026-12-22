@@ -59,6 +59,16 @@ class FakeClient:
             raise crypto.CryptoError("сеть недоступна")
         return [item for item in self.items if str(item["invoice_id"]) in invoice_ids]
 
+    async def get_me(self) -> dict:
+        if self.fail:
+            raise crypto.CryptoError("createInvoice: 401 Unauthorized")
+        return {"name": "TestApp", "bot_username": "test_crypto_bot"}
+
+    async def get_balance(self) -> list[dict]:
+        if self.fail:
+            raise crypto.CryptoError("сеть недоступна")
+        return [{"currency_code": "USDT", "available": "5.0"}]
+
 
 class TestCryptoPrices(unittest.TestCase):
     def test_format_amount_strips_zeroes(self):
@@ -95,6 +105,36 @@ class TestCryptoPrices(unittest.TestCase):
         cfg.crypto_testnet = True
         self.assertEqual(crypto.get_client(cfg).base_url, crypto.API_TESTNET)
         crypto.set_client(None)
+
+
+class TestCryptoDiagnose(unittest.IsolatedAsyncioTestCase):
+    """Команда /crypto: отчёт админу, что именно не так."""
+
+    async def test_without_token(self):
+        text = await crypto.diagnose(make_config(crypto_token=""))
+        self.assertIn("не задан", text)
+        self.assertIn("крипта выключена", text)
+
+    async def test_bad_token_shows_reason_and_hints(self):
+        cfg = make_config(crypto_token="123:bad")
+        text = await crypto.diagnose(cfg, FakeClient(fail=True))
+        self.assertIn("401 Unauthorized", text)
+        self.assertIn("mainnet", text)
+        self.assertIn("testnet", text)
+
+    async def test_good_token_shows_app_and_balance(self):
+        cfg = make_config(crypto_token="12345:AAHsecret", crypto_price=20)
+        text = await crypto.diagnose(cfg, FakeClient())
+        self.assertIn("TestApp", text)
+        self.assertIn("USDT: 5.0", text)
+        self.assertIn("20 USDT", text)
+        self.assertIn("Токен рабочий", text)
+        self.assertNotIn("AAH", text)  # токен замаскирован
+
+    async def test_diagnose_shows_network(self):
+        cfg = make_config(crypto_token="123:good", crypto_testnet=True)
+        text = await crypto.diagnose(cfg, FakeClient())
+        self.assertIn("testnet-pay.crypt.bot", text)
 
 
 class TestCryptoInvoices(unittest.IsolatedAsyncioTestCase):
@@ -221,6 +261,22 @@ class TestCryptoInvoices(unittest.IsolatedAsyncioTestCase):
             await crypto.check_active_invoices(self.bot, self.db, self.cfg), 0
         )
 
+    async def test_diagnose_without_token(self):
+        text = await crypto.diagnose(make_config(crypto_token=""))
+        self.assertIn("Токен не задан", text)
+
+    async def test_diagnose_reports_app_and_balance(self):
+        text = await crypto.diagnose(self.cfg, FakeClient())
+        self.assertIn("TestApp", text)
+        self.assertIn("USDT: 5.0", text)
+        self.assertIn("mainnet", text)
+
+    async def test_diagnose_explains_network_mismatch(self):
+        text = await crypto.diagnose(self.cfg, FakeClient(fail=True))
+        self.assertIn("401", text)
+        self.assertIn("testnet", text)
+        self.assertIn("mainnet", text)
+
     async def test_no_check_when_crypto_disabled(self):
         invoice = await self.make_invoice()
         crypto.set_client(
@@ -332,6 +388,22 @@ class TestCryptoHandlers(unittest.IsolatedAsyncioTestCase):
         self.cfg.crypto_token = ""
         await self.press(CryptoCB(action="pay", purpose="views").pack())
         self.assertEqual(self.sent_texts(), [])
+
+    async def test_admin_crypto_command_reports_diagnostics(self):
+        self._uid += 1
+        message = Message(
+            message_id=self._uid,
+            date=datetime.now(timezone.utc),
+            chat=Chat(id=1, type="private"),
+            from_user=TgUser(id=1, is_bot=False, first_name="Админ"),
+            text="/crypto",
+        ).as_(self.bot)
+        crypto.set_client(FakeClient())
+        await self.dp.feed_update(self.bot, Update(update_id=self._uid, message=message))
+        self.assertTrue(
+            any("Диагностика" in text for text in self.sent_texts()),
+            self.sent_texts(),
+        )
 
 
 if __name__ == "__main__":

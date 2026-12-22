@@ -132,6 +132,11 @@ class TestSettings(unittest.IsolatedAsyncioTestCase):
         await save_setting(self.db, self.cfg, "CRYPTO_ASSET", "ton", 1)
         self.assertEqual(self.cfg.crypto_asset, "TON")
 
+    async def test_crypto_asset_rejects_rubles(self):
+        with self.assertRaises(SettingError):
+            parse_value(BY_KEY["CRYPTO_ASSET"], "RUB")
+        self.assertEqual(self.cfg.crypto_asset, "USDT")
+
     async def test_crypto_testnet_toggle(self):
         await save_setting(self.db, self.cfg, "CRYPTO_TESTNET", "1", 1)
         self.assertTrue(self.cfg.crypto_testnet)

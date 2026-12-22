@@ -5,7 +5,8 @@ from __future__ import annotations
 import logging
 
 from aiogram import Bot, F, Router
-from aiogram.types import CallbackQuery
+from aiogram.filters import Command
+from aiogram.types import CallbackQuery, Message
 
 from .. import texts
 from ..config import Config
@@ -16,6 +17,15 @@ from .common import ensure_user
 
 router = Router(name="crypto")
 log = logging.getLogger(__name__)
+
+
+@router.message(Command("crypto"))
+async def cmd_crypto(message: Message, cfg: Config) -> None:
+    """Диагностика оплаты криптой: токен, сеть, приложение, баланс."""
+    if message.from_user is None or not cfg.is_admin(message.from_user.id):
+        return
+    text = await crypto.diagnose(cfg)
+    await message.answer(text, disable_web_page_preview=True)
 
 
 @router.callback_query(CryptoCB.filter(F.action == "pay"))
@@ -72,7 +82,13 @@ async def cb_crypto_pay(
         )
     except crypto.CryptoError as exc:
         log.warning("Не удалось создать счёт CryptoBot: %s", exc)
-        await call.answer(texts.CRYPTO_ERROR, show_alert=True)
+        if cfg.is_admin(call.from_user.id):
+            await call.answer(
+                f"Ошибка @CryptoBot:\n{str(exc)[:150]}\n\nДиагностика: /crypto",
+                show_alert=True,
+            )
+        else:
+            await call.answer(texts.CRYPTO_ERROR, show_alert=True)
         return
 
     invoice_id = str(created.get("invoice_id") or "")

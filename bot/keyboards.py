@@ -45,6 +45,22 @@ class PushCB(CallbackData, prefix="push"):
     notification_id: int
 
 
+# Тексты нижних кнопок: такие сообщения — действия, а не «письма» админу.
+REPLY_BUTTONS: frozenset[str] = frozenset(
+    {
+        "▶️ Смотреть кружки",
+        "🔎 Лента авторов",
+        "📤 Отправить кружок",
+        "📊 Мои просмотры",
+        "👥 Пригласить друга",
+        "🏆 Получить награду",
+        "🏠 Меню",
+        "⚙️ Настройки",
+        "📈 Статистика",
+    }
+)
+
+
 class AuthorCB(CallbackData, prefix="author"):
     action: str  # feed | open | buy | mine | create | hide
     profile_id: int = 0

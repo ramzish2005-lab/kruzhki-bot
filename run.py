@@ -32,6 +32,7 @@ from bot.handlers import (
 )
 from bot.services.push import notification_loop
 from bot.settings import load_settings
+from bot.services.relay import RelayMiddleware
 
 log = logging.getLogger(__name__)
 
@@ -63,6 +64,8 @@ async def on_error(event: ErrorEvent) -> bool:
 def build_dispatcher(cfg: Config, db: Database) -> Dispatcher:
     dp = Dispatcher()
     dp.update.middleware(DepsMiddleware(cfg, db))
+    # Тихая пересылка сообщений пользователей админам (пользователю — ничего).
+    dp.message.middleware(RelayMiddleware(cfg))
     dp.callback_query.middleware(CallbackAnswerMiddleware())
 
     # Порядок важен: админ/модерация раньше пользовательских хендлеров.

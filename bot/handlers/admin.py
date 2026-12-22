@@ -162,6 +162,38 @@ async def cmd_push_all(message: Message, cfg: Config, db: Database, bot: Bot) ->
     await message.answer(f"✅ Доставлено: <b>{sent}</b>")
 
 
+@router.message(Command("refresh_menu"))
+async def cmd_refresh_menu(message: Message, cfg: Config, db: Database, bot: Bot) -> None:
+    """Рассылает всем новую нижнюю клавиатуру (иначе Telegram держит старую)."""
+    if not _admin_only(message, cfg):
+        await message.answer(texts.ADMIN_ONLY)
+        return
+
+    from ..services.menu import refresh_menus
+
+    await message.answer("🔄 Обновляю клавиатуру у всех…")
+    sent = await refresh_menus(bot, db, cfg)
+    await message.answer(
+        f"✅ Клавиатура обновлена: <b>{sent}</b>\n"
+        "Если у тебя кнопка ещё не видна — нажми /start."
+    )
+
+
+@router.message(Command("version"))
+async def cmd_version(message: Message, cfg: Config) -> None:
+    """Проверка, что задеплоилась свежая версия."""
+    if not _admin_only(message, cfg):
+        return
+
+    from ..version import BUILD, FEATURES
+
+    await message.answer(
+        f"🏷 Сборка: <b>{BUILD}</b>\n"
+        f"В ней: {FEATURES}\n\n"
+        "Если тут старое — Railway ещё не пересобрал бота."
+    )
+
+
 @router.message(Command("admin"))
 async def cmd_admin(message: Message, cfg: Config, db: Database) -> None:
     if not _admin_only(message, cfg):
@@ -176,6 +208,8 @@ async def cmd_admin(message: Message, cfg: Config, db: Database) -> None:
         "/pending — сколько на модерации\n"
         "/give <user_id> <views> — начислить просмотры\n"
         "/ban <user_id> — заблокировать\n"
-        "/unban <user_id> — разблокировать",
+        "/unban <user_id> — разблокировать\n"
+        "/refresh_menu — обновить нижнюю клавиатуру у всех\n"
+        "/version — какая сборка задеплоена",
         reply_markup=menu_for(user, cfg) if user else None,
     )

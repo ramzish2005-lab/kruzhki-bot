@@ -201,6 +201,12 @@ def no_views_gate(
             callback_data=PayCB(size=size).pack(),
         )
     )
+    builder.row(
+        InlineKeyboardButton(
+            text="🛒 Магазин — пакеты со скидкой",
+            callback_data=MenuCB(action="shop").pack(),
+        )
+    )
     if crypto_label:
         builder.row(
             InlineKeyboardButton(

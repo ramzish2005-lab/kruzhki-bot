@@ -837,6 +837,14 @@ class Database:
             rows = await cur.fetchall()
         return [_row_to_user(row) for row in rows]
 
+    async def all_user_ids(self, limit: int = 2000) -> list[int]:
+        """Все id пользователей бота (для служебных рассылок админа)."""
+        async with self.conn.execute(
+            "SELECT user_id FROM users ORDER BY last_seen_at DESC LIMIT ?", (limit,)
+        ) as cur:
+            rows = await cur.fetchall()
+        return [int(row["user_id"]) for row in rows]
+
     async def unseen_count(self, user_id: int, include_own: bool = False) -> int:
         """Сколько опубликованных кружков пользователь ещё не видел."""
         own_filter = "" if include_own else "AND v.author_id != ?"

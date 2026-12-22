@@ -154,6 +154,7 @@ class TestPushSchedule(unittest.IsolatedAsyncioTestCase):
         self.db = Database(Path(self._tmp.name) / "sched.db")
         await self.db.connect()
         self.cfg = make_config(Path(self._tmp.name) / "sched.db")
+        self.cfg.notify_hours = 3  # тесты считают интервал в 3 часа
 
     async def asyncTearDown(self) -> None:
         await self.db.close()

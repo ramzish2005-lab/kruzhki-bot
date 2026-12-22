@@ -153,6 +153,13 @@ CREATE TABLE IF NOT EXISTS coins (
     spent      INTEGER NOT NULL DEFAULT 0,
     updated_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS pending_deletions (
+    chat_id    INTEGER NOT NULL,
+    message_id INTEGER NOT NULL,
+    delete_at  TEXT NOT NULL,
+    PRIMARY KEY (chat_id, message_id)
+);
 """
 
 
@@ -459,6 +466,11 @@ class Database:
         if user is None or user.referred_by is None:
             return None
 
+        # Антифрод: друг должен реально посмотреть хотя бы один кружок.
+        # Иначе награду можно накрутить пустыми аккаунтами.
+        if user.total_views < 1:
+            return None
+
         try:
             # Уникальный индекс по invitee_id не даст наградить дважды.
             await self.conn.execute(
@@ -582,17 +594,31 @@ class Database:
             row = await cur.fetchone()
         return int(row["c"]) if row else 0
 
-    async def next_video_for_user(self, user_id: int, include_own: bool) -> Video | None:
-        """Следующий непросмотренный опубликованный кружок (без повторов)."""
+    async def next_video_for_user(
+        self, user_id: int, include_own: bool, seen_ttl_minutes: int = 0
+    ) -> Video | None:
+        """Следующий непросмотренный опубликованный кружок.
+
+        seen_ttl_minutes > 0: просмотр «истекает» через N минут — тогда кружок
+        снова попадает в ленту и за него снова спишется просмотр.
+        """
         own_filter = "" if include_own else "AND v.author_id != ?"
         params: list[object] = [user_id]
+
+        seen_condition = "s.video_id IS NULL"
+        if seen_ttl_minutes > 0:
+            cutoff = iso(utcnow() - timedelta(minutes=seen_ttl_minutes))
+            seen_condition = "(s.video_id IS NULL OR s.last_seen_at < ?)"
+            params.append(cutoff)
+
         if not include_own:
             params.append(user_id)
+
         sql = (
             "SELECT v.id, v.public_id, v.author_id, v.file_id, v.duration, v.status "
             "FROM videos v "
             "LEFT JOIN seen s ON s.video_id = v.id AND s.user_id = ? "
-            "WHERE v.status = 'published' AND s.video_id IS NULL "
+            f"WHERE v.status = 'published' AND {seen_condition} "
             f"{own_filter} "
             "ORDER BY v.id ASC LIMIT 1"
         )
@@ -946,6 +972,47 @@ class Database:
         if not row:
             return 0, 0
         return int(row["balance"]), int(row["earned"])
+
+    async def count_users(self) -> int:
+        async with self.conn.execute("SELECT COUNT(*) AS c FROM users") as cur:
+            row = await cur.fetchone()
+        return int(row["c"]) if row else 0
+
+    # -------------------------------------------------------------- cleanup
+
+    async def schedule_deletion(
+        self, chat_id: int, message_id: int, minutes: int
+    ) -> None:
+        """Ставит сообщение в очередь на удаление через N минут."""
+        moment = iso(utcnow() + timedelta(minutes=max(1, minutes)))
+        await self.conn.execute(
+            "INSERT OR REPLACE INTO pending_deletions "
+            "(chat_id, message_id, delete_at) VALUES (?, ?, ?)",
+            (chat_id, message_id, moment),
+        )
+        await self.conn.commit()
+
+    async def due_deletions(self, limit: int = 100) -> list[tuple[int, int]]:
+        """Сообщения, которые пора удалить."""
+        async with self.conn.execute(
+            "SELECT chat_id, message_id FROM pending_deletions "
+            "WHERE delete_at <= ? ORDER BY delete_at LIMIT ?",
+            (iso(), limit),
+        ) as cur:
+            rows = await cur.fetchall()
+        return [(int(row["chat_id"]), int(row["message_id"])) for row in rows]
+
+    async def remove_deletion(self, chat_id: int, message_id: int) -> None:
+        await self.conn.execute(
+            "DELETE FROM pending_deletions WHERE chat_id = ? AND message_id = ?",
+            (chat_id, message_id),
+        )
+        await self.conn.commit()
+
+    async def checkpoint(self) -> None:
+        """Сбрасывает WAL в основной файл — нужно перед копированием базы."""
+        await self.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        await self.conn.commit()
 
     # ------------------------------------------------------------------ stats
 

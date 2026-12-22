@@ -139,12 +139,34 @@ class TestReferralReward(unittest.IsolatedAsyncioTestCase):
         self._tmp.cleanup()
 
     async def pair(self, views: int = 2):
-        """Создаёт пригласившего (1) и друга (2), привязывает их."""
+        """Создаёт пригласившего (1) и друга (2), привязывает их.
+
+        Друг сразу «смотрит» один кружок: без этого антифрод не даст награду.
+        """
         await self.db.touch_user(1, None, "R", 3)
         await self.db.touch_user(2, None, "I", 3)
         code = await self.db.ensure_ref_code(1)
         await apply_referral(self.db, self.cfg, 2, REF_PREFIX + code)
+        await self.db.spend_view(2)  # друг реально посмотрел кружок
         return views
+
+    async def test_no_reward_until_friend_watches(self):
+        """Антифрод: пустой аккаунт друга не приносит награду."""
+        await self.db.touch_user(1, None, "R", 3)
+        await self.db.touch_user(2, None, "I", 3)
+        code = await self.db.ensure_ref_code(1)
+        await apply_referral(self.db, self.cfg, 2, REF_PREFIX + code)
+
+        self.assertIsNone(
+            await self.db.reward_referrer(2, 2),
+            "без просмотра другом награды быть не должно",
+        )
+
+        await self.db.spend_view(2)
+        self.assertIsNotNone(
+            await self.db.reward_referrer(2, 2),
+            "после первого просмотра награда начисляется",
+        )
 
     async def test_reward_goes_to_referrer(self):
         await self.pair()
@@ -180,6 +202,8 @@ class TestReferralReward(unittest.IsolatedAsyncioTestCase):
             await self.db.touch_user(friend, None, f"F{friend}", 3)
             code = await self.db.ensure_ref_code(1)
             await apply_referral(self.db, self.cfg, friend, REF_PREFIX + code)
+            await self.db.spend_view(friend)  # друг посмотрел кружок
+            await self.db.spend_view(friend)  # друг посмотрел кружок
             await self.db.reward_referrer(friend, 2)
 
         referrer = await self.db.get_user(1)

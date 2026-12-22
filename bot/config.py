@@ -50,12 +50,13 @@ class Config:
     source_channel_id: int | None = None
     referral_views: int = 2
     bot_username: str = ""
-    notify_hours: int = 3
+    notify_hours: int = 12
     referral_goal: int = 5
     admin_contact: str = "polinixxe"
     push_delete_old: bool = True
     author_share_percent: int = 60
     profile_min_price: int = 5
+    view_ttl_minutes: int = 20
 
     def is_admin(self, user_id: int) -> bool:
         return user_id in self.admin_ids
@@ -164,10 +165,11 @@ def load_config() -> Config:
         source_channel_id=int(source_raw) if source_raw else None,
         referral_views=_int("REFERRAL_VIEWS", 2),
         bot_username=(_env("BOT_USERNAME") or "").lstrip("@"),
-        notify_hours=_int("NOTIFY_HOURS", 3),
+        notify_hours=_int("NOTIFY_HOURS", 12),
         referral_goal=_int("REFERRAL_GOAL", 5),
         admin_contact=(_env("ADMIN_CONTACT") or "polinixxe").lstrip("@"),
         push_delete_old=(_env("PUSH_DELETE_OLD") or "1") in ("1", "true", "yes"),
         author_share_percent=_int("AUTHOR_SHARE_PERCENT", 60),
         profile_min_price=_int("PROFILE_MIN_PRICE", 5),
+        view_ttl_minutes=_int("VIEW_TTL_MINUTES", 20),
     )

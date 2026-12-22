@@ -41,8 +41,10 @@ async def show_next(message: Message, bot: Bot, db: Database, cfg: Config, user_
         await send_gate(bot, message.chat.id, cfg, gate)
         return False
 
-    # 2. Есть ли что показать.
-    video = await db.next_video_for_user(user_id, cfg.feed_include_own)
+    # 2. Есть ли что показать. Кружок доступен повторно после истечения TTL.
+    video = await db.next_video_for_user(
+        user_id, cfg.feed_include_own, cfg.view_ttl_minutes
+    )
     if video is None:
         await message.answer(texts.FEED_EMPTY_NEW, reply_markup=main_menu())
         return False
@@ -55,7 +57,7 @@ async def show_next(message: Message, bot: Bot, db: Database, cfg: Config, user_
         return False
 
     try:
-        await bot.send_video_note(
+        sent = await bot.send_video_note(
             chat_id=user_id,
             video_note=video.file_id,
             reply_markup=feed_kb(video.id),
@@ -66,8 +68,15 @@ async def show_next(message: Message, bot: Bot, db: Database, cfg: Config, user_
         await message.answer(texts.ERROR, reply_markup=main_menu())
         return False
 
+    # Кружок исчезнет через view_ttl_minutes: чтобы посмотреть снова — новый просмотр.
+    if getattr(sent, "message_id", None):
+        await db.schedule_deletion(user_id, sent.message_id, cfg.view_ttl_minutes)
+
     await db.mark_seen(user_id, video.id)
     user = await db.get_user(user_id)
     balance = user.balance if user else 0
-    await message.answer(texts.FEED_VIEWS_LEFT.format(views=balance))
+    await message.answer(
+        texts.FEED_VIEWS_LEFT.format(views=balance)
+        + f"\n⏳ Исчезнет через {cfg.view_ttl_minutes} мин"
+    )
     return True

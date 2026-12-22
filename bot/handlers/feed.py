@@ -21,7 +21,12 @@ async def start_feed(message: Message, bot: Bot, db: Database, cfg: Config) -> N
     user = await require_access_message(message, bot, db, cfg)
     if user is None:
         return
-    await show_next(message, bot, db, cfg, user.user_id)
+    shown = await show_next(message, bot, db, cfg, user.user_id)
+    if shown:
+        # Если этот пользователь — приглашённый друг, пора начислить награду.
+        from .referrals import reward_if_subscribed
+
+        await reward_if_subscribed(bot, db, cfg, user.user_id)
 
 
 @router.callback_query(MenuCB.filter(F.action == "feed"))
@@ -41,7 +46,11 @@ async def cb_next(call: CallbackQuery, bot: Bot, db: Database, cfg: Config) -> N
         return
     await call.answer()
     if call.message:
-        await show_next(call.message, bot, db, cfg, user.user_id)
+        shown = await show_next(call.message, bot, db, cfg, user.user_id)
+        if shown:
+            from .referrals import reward_if_subscribed
+
+            await reward_if_subscribed(bot, db, cfg, user.user_id)
 
 
 @router.callback_query(FeedCB.filter(F.action == "like"))

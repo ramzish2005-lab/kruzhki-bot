@@ -121,6 +121,33 @@ async def cmd_push_test(message: Message, cfg: Config, db: Database, bot: Bot) -
         )
 
 
+@router.message(Command("backup"))
+async def cmd_backup(message: Message, cfg: Config, db: Database) -> None:
+    """Присылает админу файл базы данных (резервная копия)."""
+    if not _admin_only(message, cfg):
+        await message.answer(texts.ADMIN_ONLY)
+        return
+
+    try:
+        from aiogram.types import FSInputFile
+
+        await db.checkpoint()  # сбрасываем WAL в основной файл
+        if not cfg.db_path.exists():
+            await message.answer("❌ Файл базы не найден.")
+            return
+
+        await message.answer("🗄 Отправляю резервную копию базы…")
+        await message.answer_document(
+            FSInputFile(cfg.db_path, filename="bot-backup.db"),
+            caption=(
+                f"Резервная копия базы\n"
+                f"Пользователей: {await db.count_users()}"
+            ),
+        )
+    except Exception as exc:  # noqa: BLE001
+        await message.answer(f"❌ Не удалось сделать копию: {exc}")
+
+
 @router.message(Command("push_all"))
 async def cmd_push_all(message: Message, cfg: Config, db: Database, bot: Bot) -> None:
     """Разовая рассылка всем (то же, что делает цикл каждые N часов)."""

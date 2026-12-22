@@ -48,13 +48,15 @@ async def on_push_button(
         await call.answer(texts.PUSH_ALREADY_USED, show_alert=True)
         return
 
-    video = await db.next_video_for_user(user.user_id, cfg.feed_include_own)
+    video = await db.next_video_for_user(
+        user.user_id, cfg.feed_include_own, cfg.view_ttl_minutes
+    )
     if video is None:
         await call.answer(texts.PUSH_EMPTY_FEED, show_alert=True)
         return
 
     try:
-        await bot.send_video_note(
+        sent = await bot.send_video_note(
             chat_id=user.user_id,
             video_note=video.file_id,
             reply_markup=feed_kb(video.id),
@@ -63,6 +65,9 @@ async def on_push_button(
         log.warning("Кружок %s не отправился: %s", video.public_id, exc)
         await call.answer(texts.ERROR, show_alert=True)
         return
+
+    if getattr(sent, "message_id", None):
+        await db.schedule_deletion(user.user_id, sent.message_id, cfg.view_ttl_minutes)
 
     await db.mark_seen(user.user_id, video.id)
     await call.answer(texts.PUSH_GRANTED)

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import html
 import logging
 import sys
+import time
 from typing import Any, Awaitable, Callable
 
 from aiogram import BaseMiddleware, Bot, Dispatcher
@@ -30,6 +32,7 @@ from bot.handlers import (
     start,
     submit,
 )
+from bot.services.cleanup import cleanup_loop
 from bot.services.push import notification_loop
 from bot.settings import load_settings
 from bot.services.relay import RelayMiddleware
@@ -55,10 +58,37 @@ class DepsMiddleware(BaseMiddleware):
         return await handler(event, data)
 
 
-async def on_error(event: ErrorEvent) -> bool:
-    """Логирует любое исключение в хендлерах, чтобы бот не падал."""
-    log.exception("Ошибка при обработке апдейта: %s", event.exception)
-    return True
+_error_throttle: dict[str, float] = {}
+ERROR_ALERT_INTERVAL = 300.0  # одинаковые ошибки — не чаще раза в 5 минут
+
+
+def make_error_handler(cfg: Config):
+    """Логирует ошибки и коротко пишет о них админам в Telegram."""
+
+    async def on_error(event: ErrorEvent, bot: Bot) -> bool:
+        log.exception("Ошибка при обработке апдейта: %s", event.exception)
+
+        try:
+            signature = f"{type(event.exception).__name__}: {event.exception}"
+            now = time.monotonic()
+            if now - _error_throttle.get(signature, 0.0) < ERROR_ALERT_INTERVAL:
+                return True  # такую же ошибку только что отправляли
+            _error_throttle[signature] = now
+
+            text = (
+                "⚠️ <b>Ошибка в боте</b>\n"
+                f"<code>{html.escape(signature[:300])}</code>"
+            )
+            for admin_id in cfg.admin_ids:
+                try:
+                    await bot.send_message(admin_id, text)
+                except Exception:  # noqa: BLE001
+                    pass
+        except Exception:  # noqa: BLE001 - обработчик ошибок не должен падать
+            pass
+        return True
+
+    return on_error
 
 
 def build_dispatcher(cfg: Config, db: Database) -> Dispatcher:
@@ -143,7 +173,7 @@ async def main() -> None:
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
     )
     dp = build_dispatcher(cfg, db)
-    dp.errors.register(on_error)
+    dp.errors.register(make_error_handler(cfg))
 
     try:
         me = await bot.get_me()
@@ -151,19 +181,24 @@ async def main() -> None:
         await check_bot_rights(bot, cfg)
         await bot.delete_webhook(drop_pending_updates=True)
 
-        # Фоновый цикл напоминаний: бот сам пишет пользователям.
-        push_task = asyncio.create_task(notification_loop(bot, db, cfg))
+        # Фоновые задачи: напоминания и удаление просроченных кружков.
+        tasks = [
+            asyncio.create_task(notification_loop(bot, db, cfg)),
+            asyncio.create_task(cleanup_loop(bot, db, cfg)),
+        ]
 
         try:
             await dp.start_polling(
                 bot, allowed_updates=dp.resolve_used_update_types()
             )
         finally:
-            push_task.cancel()
-            try:
-                await push_task
-            except asyncio.CancelledError:
-                pass
+            for task in tasks:
+                task.cancel()
+            for task in tasks:
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
     finally:
         await db.close()
         await bot.session.close()

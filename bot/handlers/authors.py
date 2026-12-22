@@ -26,6 +26,7 @@ from ..keyboards import (
     my_profile_kb,
     profile_kb,
 )
+from ..services.crypto import profile_label
 from .common import ensure_user
 
 router = Router(name="authors")
@@ -158,7 +159,13 @@ async def cb_open(
         await call.message.answer(
             text,
             reply_markup=profile_kb(
-                profile.id, price_text(profile.price_stars), bought, is_owner
+                profile.id,
+                price_text(profile.price_stars),
+                bought,
+                is_owner,
+                profile_label(cfg, profile.price_stars)
+                if cfg.crypto_enabled and not is_owner
+                else None,
             ),
         )
 

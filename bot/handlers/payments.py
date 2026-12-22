@@ -14,7 +14,8 @@ from aiogram.types import CallbackQuery, LabeledPrice, Message, PreCheckoutQuery
 from .. import texts
 from ..config import Config
 from ..db import Database
-from ..keyboards import PayCB, main_menu
+from ..keyboards import PayCB, main_menu, pay_choice_kb
+from ..services.crypto import amount_label
 from .common import ensure_user, menu_for, price_label
 
 router = Router(name="payments")
@@ -43,6 +44,20 @@ async def buy_pack(
     user = await ensure_user(call.from_user, db, cfg)
     views = callback_data.size or cfg.pay_pack_size
     payload = _payload(user.user_id, views)
+
+    if cfg.crypto_enabled and callback_data.method != "stars":
+        # Крипта дешевле — предлагаем выбрать способ оплаты.
+        await call.answer()
+        await bot.send_message(
+            call.from_user.id,
+            texts.CRYPTO_CHOICE.format(
+                stars=price_label(cfg), crypto=amount_label(cfg)
+            ),
+            reply_markup=pay_choice_kb(
+                views, price_label(cfg), amount_label(cfg)
+            ),
+        )
+        return
 
     if cfg.payment_mode == "provider":
         # Внешний провайдер: сумма в копейках/центах минимальных единицах.

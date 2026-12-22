@@ -34,6 +34,13 @@ class ModerationCB(CallbackData, prefix="mod"):
 
 class PayCB(CallbackData, prefix="pay"):
     size: int
+    method: str = "auto"  # auto — показать выбор, stars — сразу счёт в ⭐
+
+
+class CryptoCB(CallbackData, prefix="crypto"):
+    action: str  # pay | check
+    purpose: str = "views"  # views | profile
+    target_id: int = 0
 
 
 class SettingsCB(CallbackData, prefix="set"):
@@ -146,7 +153,9 @@ def sponsor_gate(sponsors: list[tuple[str, str]], bonus: int) -> InlineKeyboardM
     return builder.as_markup()
 
 
-def pay_gate(size: int, price_label: str) -> InlineKeyboardMarkup:
+def pay_gate(
+    size: int, price_label: str, crypto_label: str | None = None
+) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
     builder.row(
         InlineKeyboardButton(
@@ -154,10 +163,22 @@ def pay_gate(size: int, price_label: str) -> InlineKeyboardMarkup:
             callback_data=PayCB(size=size).pack(),
         )
     )
+    if crypto_label:
+        builder.row(
+            InlineKeyboardButton(
+                text=f"🪙 Криптой — {crypto_label} (дешевле)",
+                callback_data=CryptoCB(action="pay", purpose="views").pack(),
+            )
+        )
     return builder.as_markup()
 
 
-def no_views_gate(size: int, price_label: str, referral_views: int) -> InlineKeyboardMarkup:
+def no_views_gate(
+    size: int,
+    price_label: str,
+    referral_views: int,
+    crypto_label: str | None = None,
+) -> InlineKeyboardMarkup:
     """Когда просмотры кончились: рефералка или покупка."""
     builder = InlineKeyboardBuilder()
     builder.row(
@@ -170,6 +191,50 @@ def no_views_gate(size: int, price_label: str, referral_views: int) -> InlineKey
         InlineKeyboardButton(
             text=f"💳 Купить {size} просмотров — {price_label}",
             callback_data=PayCB(size=size).pack(),
+        )
+    )
+    if crypto_label:
+        builder.row(
+            InlineKeyboardButton(
+                text=f"🪙 Криптой — {crypto_label} (дешевле)",
+                callback_data=CryptoCB(action="pay", purpose="views").pack(),
+            )
+        )
+    return builder.as_markup()
+
+
+def pay_choice_kb(
+    size: int, stars_label: str, crypto_label: str
+) -> InlineKeyboardMarkup:
+    """Выбор способа оплаты пакета: звёзды или крипта (дешевле)."""
+    builder = InlineKeyboardBuilder()
+    builder.row(
+        InlineKeyboardButton(
+            text=f"⭐ Звёздами — {stars_label}",
+            callback_data=PayCB(size=size, method="stars").pack(),
+        )
+    )
+    builder.row(
+        InlineKeyboardButton(
+            text=f"🪙 Криптой — {crypto_label} (дешевле)",
+            callback_data=CryptoCB(action="pay", purpose="views").pack(),
+        )
+    )
+    return builder.as_markup()
+
+
+def crypto_invoice_kb(
+    url: str, amount_label: str, purpose: str, target_id: int
+) -> InlineKeyboardMarkup:
+    """Под счётом CryptoBot: кнопка оплаты и «Я оплатил»."""
+    builder = InlineKeyboardBuilder()
+    builder.row(InlineKeyboardButton(text=f"🪙 Оплатить {amount_label}", url=url))
+    builder.row(
+        InlineKeyboardButton(
+            text="✅ Я оплатил",
+            callback_data=CryptoCB(
+                action="check", purpose=purpose, target_id=target_id
+            ).pack(),
         )
     )
     return builder.as_markup()
@@ -261,7 +326,11 @@ def authors_list(items: list[tuple[int, str, int, int]]) -> InlineKeyboardMarkup
 
 
 def profile_kb(
-    profile_id: int, price_label: str, bought: bool, is_owner: bool = False
+    profile_id: int,
+    price_label: str,
+    bought: bool,
+    is_owner: bool = False,
+    crypto_label: str | None = None,
 ) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
     if is_owner:
@@ -291,6 +360,15 @@ def profile_kb(
                 callback_data=AuthorCB(action="buy", profile_id=profile_id).pack(),
             )
         )
+        if crypto_label:
+            builder.row(
+                InlineKeyboardButton(
+                    text=f"🪙 Криптой — {crypto_label} (дешевле)",
+                    callback_data=CryptoCB(
+                        action="pay", purpose="profile", target_id=profile_id
+                    ).pack(),
+                )
+            )
     builder.row(
         InlineKeyboardButton(
             text="◀️ К авторам", callback_data=AuthorCB(action="feed").pack()

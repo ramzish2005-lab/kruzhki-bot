@@ -20,6 +20,7 @@ from bot.db import Database
 from bot.handlers import (
     admin,
     authors,
+    crypto as crypto_handler,
     feed,
     ingest,
     moderation,
@@ -33,6 +34,7 @@ from bot.handlers import (
     submit,
 )
 from bot.services.cleanup import cleanup_loop
+from bot.services.crypto import crypto_loop
 from bot.services.push import notification_loop
 from bot.settings import load_settings
 from bot.services.relay import RelayMiddleware
@@ -107,6 +109,7 @@ def build_dispatcher(cfg: Config, db: Database) -> Dispatcher:
     dp.include_router(push_handler.router)
     dp.include_router(moderation.router)
     dp.include_router(payments.router)
+    dp.include_router(crypto_handler.router)
     dp.include_router(sponsors.router)
     dp.include_router(ingest.router)
     dp.include_router(submit.router)
@@ -181,10 +184,11 @@ async def main() -> None:
         await check_bot_rights(bot, cfg)
         await bot.delete_webhook(drop_pending_updates=True)
 
-        # Фоновые задачи: напоминания и удаление просроченных кружков.
+        # Фоновые задачи: напоминания, удаление кружков, проверка крипто-счетов.
         tasks = [
             asyncio.create_task(notification_loop(bot, db, cfg)),
             asyncio.create_task(cleanup_loop(bot, db, cfg)),
+            asyncio.create_task(crypto_loop(bot, db, cfg)),
         ]
 
         try:

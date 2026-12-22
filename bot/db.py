@@ -80,6 +80,22 @@ CREATE TABLE IF NOT EXISTS payments (
     created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS crypto_invoices (
+    invoice_id TEXT PRIMARY KEY,
+    user_id    INTEGER NOT NULL,
+    purpose    TEXT NOT NULL,
+    target_id  INTEGER NOT NULL DEFAULT 0,
+    views      INTEGER NOT NULL DEFAULT 0,
+    amount     TEXT NOT NULL,
+    asset      TEXT NOT NULL,
+    pay_url    TEXT NOT NULL DEFAULT '',
+    status     TEXT NOT NULL DEFAULT 'active',
+    created_at TEXT NOT NULL,
+    paid_at    TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_crypto_status ON crypto_invoices(status);
+
 CREATE TABLE IF NOT EXISTS sponsor_checks (
     user_id    INTEGER NOT NULL,
     sponsor_id INTEGER NOT NULL,
@@ -219,6 +235,21 @@ class Profile:
     is_active: bool
     views_total: int
     sales: int
+
+
+@dataclass(frozen=True)
+class CryptoInvoice:
+    """Счёт CryptoBot (Crypto Pay API). invoice_id хранится строкой."""
+
+    invoice_id: str
+    user_id: int
+    purpose: str  # "views" | "profile"
+    target_id: int
+    views: int
+    amount: str
+    asset: str
+    pay_url: str
+    status: str
 
 
 @dataclass(frozen=True)
@@ -686,6 +717,79 @@ class Database:
         await self.conn.commit()
         return True
 
+    # ----------------------------------------------------------------- crypto
+
+    async def create_crypto_invoice(
+        self,
+        invoice_id: str,
+        user_id: int,
+        purpose: str,
+        target_id: int,
+        views: int,
+        amount: str,
+        asset: str,
+        pay_url: str,
+    ) -> None:
+        await self.conn.execute(
+            "INSERT OR REPLACE INTO crypto_invoices (invoice_id, user_id, purpose, "
+            "target_id, views, amount, asset, pay_url, status, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)",
+            (invoice_id, user_id, purpose, target_id, views, amount, asset, pay_url, iso()),
+        )
+        await self.conn.commit()
+
+    @staticmethod
+    def _row_to_crypto(row: aiosqlite.Row) -> CryptoInvoice:
+        return CryptoInvoice(
+            invoice_id=str(row["invoice_id"]),
+            user_id=int(row["user_id"]),
+            purpose=row["purpose"],
+            target_id=int(row["target_id"]),
+            views=int(row["views"]),
+            amount=str(row["amount"]),
+            asset=row["asset"],
+            pay_url=row["pay_url"] or "",
+            status=row["status"],
+        )
+
+    async def get_crypto_invoice(self, invoice_id: str) -> CryptoInvoice | None:
+        async with self.conn.execute(
+            "SELECT * FROM crypto_invoices WHERE invoice_id = ?", (str(invoice_id),)
+        ) as cur:
+            row = await cur.fetchone()
+        return self._row_to_crypto(row) if row else None
+
+    async def active_crypto_invoice(
+        self, user_id: int, purpose: str, target_id: int
+    ) -> CryptoInvoice | None:
+        """Неоплаченный счёт пользователя под ту же покупку (чтобы не плодить счета)."""
+        async with self.conn.execute(
+            "SELECT * FROM crypto_invoices WHERE user_id = ? AND purpose = ? "
+            "AND target_id = ? AND status = 'active' ORDER BY created_at DESC LIMIT 1",
+            (user_id, purpose, target_id),
+        ) as cur:
+            row = await cur.fetchone()
+        return self._row_to_crypto(row) if row else None
+
+    async def active_crypto_invoices(self, limit: int = 50) -> list[CryptoInvoice]:
+        async with self.conn.execute(
+            "SELECT * FROM crypto_invoices WHERE status = 'active' "
+            "ORDER BY created_at LIMIT ?",
+            (limit,),
+        ) as cur:
+            rows = await cur.fetchall()
+        return [self._row_to_crypto(row) for row in rows]
+
+    async def finish_crypto_invoice(self, invoice_id: str, status: str) -> bool:
+        """Переводит счёт в paid/expired. False — если он уже был обработан."""
+        cur = await self.conn.execute(
+            "UPDATE crypto_invoices SET status = ?, paid_at = ? "
+            "WHERE invoice_id = ? AND status = 'active'",
+            (status, iso() if status == "paid" else None, str(invoice_id)),
+        )
+        await self.conn.commit()
+        return cur.rowcount > 0
+
     async def mark_sponsor_checked(self, user_id: int, sponsor_id: int) -> None:
         await self.conn.execute(
             "INSERT INTO sponsor_checks (user_id, sponsor_id, checked_at) VALUES (?, ?, ?) "
@@ -883,11 +987,17 @@ class Database:
             return await cur.fetchone() is not None
 
     async def buy_profile(
-        self, buyer_id: int, profile_id: int, author_cut_percent: int
+        self,
+        buyer_id: int,
+        profile_id: int,
+        author_cut_percent: int,
+        allow_inactive: bool = False,
     ) -> tuple[Profile, int] | None:
         """Фиксирует покупку и начисляет автору монеты. None — если уже куплено."""
         profile = await self.get_profile(profile_id)
-        if profile is None or not profile.is_active:
+        if profile is None:
+            return None
+        if not profile.is_active and not allow_inactive:
             return None
         if buyer_id == profile.owner_id:
             return None

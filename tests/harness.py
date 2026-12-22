@@ -16,6 +16,7 @@ from bot.db import Database
 from bot.handlers import (
     admin,
     authors,
+    crypto,
     feed,
     ingest,
     moderation,
@@ -39,6 +40,7 @@ ROUTERS = (
     push.router,
     moderation.router,
     payments.router,
+    crypto.router,
     sponsors.router,
     ingest.router,
     submit.router,

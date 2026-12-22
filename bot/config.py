@@ -57,9 +57,21 @@ class Config:
     author_share_percent: int = 60
     profile_min_price: int = 5
     view_ttl_minutes: int = 20
+    # Оплата криптой через @CryptoBot (Crypto Pay API).
+    # Пока CRYPTO_BOT_TOKEN пуст — крипта выключена и кнопки не показываются.
+    crypto_token: str = ""
+    crypto_asset: str = "USDT"
+    crypto_price: float = 0.3
+    crypto_star_rate: float = 0.012
+    crypto_testnet: bool = False
 
     def is_admin(self, user_id: int) -> bool:
         return user_id in self.admin_ids
+
+    @property
+    def crypto_enabled(self) -> bool:
+        """Крипта работает, только если админ добавил токен CryptoBot."""
+        return bool(self.crypto_token)
 
 
 def _env(name: str) -> str | None:
@@ -85,6 +97,16 @@ def _int(name: str, default: int) -> int:
         return int(raw)
     except ValueError as exc:
         raise ConfigError(f"{name} должна быть целым числом, получено: {raw!r}") from exc
+
+
+def _float(name: str, default: float) -> float:
+    raw = _env(name)
+    if raw is None:
+        return default
+    try:
+        return float(raw.replace(",", "."))
+    except ValueError as exc:
+        raise ConfigError(f"{name} должна быть числом, получено: {raw!r}") from exc
 
 
 def _parse_id_list(raw: str | None) -> tuple[int, ...]:
@@ -172,4 +194,9 @@ def load_config() -> Config:
         author_share_percent=_int("AUTHOR_SHARE_PERCENT", 60),
         profile_min_price=_int("PROFILE_MIN_PRICE", 5),
         view_ttl_minutes=_int("VIEW_TTL_MINUTES", 20),
+        crypto_token=_env("CRYPTO_BOT_TOKEN") or "",
+        crypto_asset=(_env("CRYPTO_ASSET") or "USDT").upper(),
+        crypto_price=_float("CRYPTO_PRICE", 0.3),
+        crypto_star_rate=_float("CRYPTO_STAR_RATE", 0.012),
+        crypto_testnet=(_env("CRYPTO_TESTNET") or "0") in ("1", "true", "yes"),
     )

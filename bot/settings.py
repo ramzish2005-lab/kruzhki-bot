@@ -23,14 +23,16 @@ class Setting:
     key: str
     attr: str
     label: str
-    kind: str  # "int" | "bool"
-    minimum: int = 0
-    maximum: int = 1_000_000
+    kind: str  # "int" | "bool" | "text" | "float"
+    minimum: float = 0
+    maximum: float = 1_000_000
     hint: str = ""
 
     def format(self, value: Any) -> str:
         if self.kind == "bool":
             return "вкл" if value else "выкл"
+        if self.kind == "float":
+            return f"{float(value):g}"
         return str(value)
 
 
@@ -135,6 +137,24 @@ SETTINGS: tuple[Setting, ...] = (
         kind="bool",
         hint="1 — автор видит свои кружки в ленте, 0 — нет",
     ),
+    Setting(
+        key="CRYPTO_PRICE",
+        attr="crypto_price",
+        label="Цена пакета (крипта)",
+        kind="float",
+        minimum=0.01,
+        maximum=100_000,
+        hint="Цена пакета в CRYPTO_ASSET (обычно USDT). Крипта дешевле звёзд",
+    ),
+    Setting(
+        key="CRYPTO_STAR_RATE",
+        attr="crypto_star_rate",
+        label="Курс: крипта за 1 ⭐",
+        kind="float",
+        minimum=0.0001,
+        maximum=1_000,
+        hint="Сколько USDT стоит 1 ⭐ при покупке профиля автора криптой",
+    ),
 )
 
 BY_KEY: dict[str, Setting] = {setting.key: setting for setting in SETTINGS}
@@ -160,6 +180,17 @@ def parse_value(setting: Setting, raw: str) -> Any:
         if not re.fullmatch(r"[A-Za-z0-9_]+", value):
             raise SettingError("Только латиница, цифры и _ (username без @)")
         return value
+
+    if setting.kind == "float":
+        try:
+            fraction = float(text.replace(",", "."))
+        except ValueError as exc:
+            raise SettingError("Нужно число, например 0.3") from exc
+        if fraction < setting.minimum:
+            raise SettingError(f"Минимум: {setting.minimum:g}")
+        if fraction > setting.maximum:
+            raise SettingError(f"Максимум: {setting.maximum:g}")
+        return round(fraction, 4)
 
     try:
         number = int(text)

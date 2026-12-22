@@ -14,6 +14,7 @@ from .. import texts
 from ..config import Config
 from ..keyboards import no_views_gate, sponsor_gate, sub_gate
 from .access import Gate
+from .crypto import amount_label
 
 log = logging.getLogger(__name__)
 
@@ -22,6 +23,13 @@ def price_label(cfg: Config) -> str:
     if cfg.payment_mode == "provider":
         return f"{cfg.pay_pack_rub} ₽"
     return f"{cfg.pay_pack_stars} ⭐"
+
+
+def crypto_label(cfg: Config) -> str | None:
+    """Подпись крипто-цены для кнопки. None — если крипта выключена."""
+    if not cfg.crypto_enabled:
+        return None
+    return amount_label(cfg)
 
 
 async def reachable(bot: Bot, chat_id: int) -> bool:
@@ -58,15 +66,23 @@ async def send_gate(bot: Bot, chat_id: int, cfg: Config, gate: Gate) -> None:
             disable_web_page_preview=True,
         )
     elif gate is Gate.PAYMENT:
+        text = texts.GATE_NO_VIEWS.format(
+            referral=cfg.referral_views,
+            size=cfg.pay_pack_size,
+            price=price_label(cfg),
+        )
+        if cfg.crypto_enabled:
+            text += texts.GATE_CRYPTO_HINT.format(
+                size=cfg.pay_pack_size, price=amount_label(cfg)
+            )
         await bot.send_message(
             chat_id,
-            texts.GATE_NO_VIEWS.format(
-                referral=cfg.referral_views,
-                size=cfg.pay_pack_size,
-                price=price_label(cfg),
-            ),
+            text,
             reply_markup=no_views_gate(
-                cfg.pay_pack_size, price_label(cfg), cfg.referral_views
+                cfg.pay_pack_size,
+                price_label(cfg),
+                cfg.referral_views,
+                crypto_label(cfg),
             ),
         )
     elif gate is Gate.BLOCKED:

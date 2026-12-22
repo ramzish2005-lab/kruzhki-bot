@@ -93,6 +93,12 @@ class CryptoPay:
             raise CryptoError("createInvoice: пустой ответ")
         return result
 
+    async def get_me(self) -> dict:
+        result = await self._call("getMe")
+        if not isinstance(result, dict):
+            raise CryptoError("getMe: пустой ответ")
+        return result
+
     async def get_invoices(self, invoice_ids: list[str]) -> list[dict]:
         if not invoice_ids:
             return []
@@ -102,20 +108,32 @@ class CryptoPay:
 
 
 _client: CryptoPay | None = None
+_client_key: tuple[str, bool] | None = None
 
 
 def get_client(cfg: Config) -> CryptoPay:
-    """Клиент на процесс. В тестах подменяется через set_client()."""
-    global _client
-    if _client is None:
+    """Клиент на процесс. Пересоздаётся, если админ сменил токен в /settings."""
+    global _client, _client_key
+    key = (cfg.crypto_token, cfg.crypto_testnet)
+    if _client is None or (_client_key is not None and _client_key != key):
         _client = CryptoPay(cfg.crypto_token, testnet=cfg.crypto_testnet)
+        _client_key = key
     return _client
 
 
 def set_client(client: CryptoPay | None) -> None:
     """Подмена клиента — нужно тестам."""
-    global _client
+    global _client, _client_key
     _client = client
+    _client_key = None  # ручная подмена: не пересоздавать
+
+
+async def verify_token(token: str, testnet: bool = False) -> str:
+    """Проверяет токен через getMe. Возвращает название приложения."""
+    client = CryptoPay(token, testnet=testnet)
+    result = await client.get_me()
+    name = str(result.get("name") or result.get("bot_username") or "CryptoBot")
+    return name
 
 
 # --------------------------------------------------------------- начисление

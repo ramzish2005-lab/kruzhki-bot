@@ -12,7 +12,14 @@ from .. import texts
 from ..config import Config
 from ..db import Database
 from ..keyboards import SettingsCB, back_to_menu, settings_panel
-from ..settings import BY_KEY, SettingError, current_rows, save_setting
+from ..services import crypto
+from ..settings import (
+    BY_KEY,
+    SettingError,
+    current_rows,
+    parse_value,
+    save_setting,
+)
 
 router = Router(name="settings")
 
@@ -21,12 +28,22 @@ class EditSetting(StatesGroup):
     waiting_value = State()
 
 
+def _crypto_line(cfg: Config) -> str:
+    if not cfg.crypto_enabled:
+        return "Крипта: <b>выкл</b> (вставь токен @CryptoBot)"
+    net = " · тест" if cfg.crypto_testnet else ""
+    return (
+        f"Крипта: <b>вкл</b> — {cfg.crypto_price:g} {cfg.crypto_asset}{net}"
+    )
+
+
 def _panel_text(cfg: Config) -> str:
     return (
         "⚙️ <b>Настройки бота</b>\n\n"
         f"Бесплатных просмотров: <b>{cfg.free_views}</b>\n"
         f"Пакет: <b>{cfg.pay_pack_size}</b> просмотров "
-        f"за <b>{cfg.pay_pack_stars}</b> ⭐\n\n"
+        f"за <b>{cfg.pay_pack_stars}</b> ⭐\n"
+        f"{_crypto_line(cfg)}\n\n"
         "Нажми на строку, чтобы изменить. Изменения применяются сразу."
     )
 
@@ -107,6 +124,26 @@ async def on_new_value(
         return
 
     try:
+        value = parse_value(setting, message.text or "")
+    except SettingError as exc:
+        await message.answer(f"❌ {exc}\nПришли другое значение или /cancel.")
+        return
+
+    app_name = ""
+    if setting.key == "CRYPTO_BOT_TOKEN" and value:
+        await message.answer("🔎 Проверяю токен в @CryptoBot…")
+        try:
+            app_name = await crypto.verify_token(value, cfg.crypto_testnet)
+        except crypto.CryptoError as exc:
+            await message.answer(
+                "❌ @CryptoBot не принял токен.\n"
+                f"<i>{exc}</i>\n\n"
+                "Проверь, что скопировал именно API token из @CryptoBot → /pay → "
+                "Create App. Пришли другой токен или /cancel."
+            )
+            return
+
+    try:
         saved, value = await save_setting(
             db, cfg, setting.key, message.text or "", message.from_user.id
         )
@@ -115,8 +152,9 @@ async def on_new_value(
         return
 
     await state.clear()
+    note = f"\nПриложение: <b>{app_name}</b>" if app_name else ""
     await message.answer(
-        f"✅ <b>{saved.label}</b> → <b>{saved.format(value)}</b>\n"
+        f"✅ <b>{saved.label}</b> → <b>{saved.format(value)}</b>{note}\n"
         "Изменение применено сразу."
     )
     await _show_panel(message, cfg)

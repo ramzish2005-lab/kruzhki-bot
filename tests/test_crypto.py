@@ -81,6 +81,21 @@ class TestCryptoPrices(unittest.TestCase):
         self.assertFalse(make_config(crypto_token="").crypto_enabled)
         self.assertTrue(make_config(crypto_token="tok").crypto_enabled)
 
+    def test_client_rebuilt_when_token_changes(self):
+        crypto.set_client(None)
+        cfg = make_config(crypto_token="111:old", crypto_testnet=False)
+        first = crypto.get_client(cfg)
+        self.assertIs(crypto.get_client(cfg), first)  # тот же токен — тот же клиент
+
+        cfg.crypto_token = "222:new"
+        second = crypto.get_client(cfg)
+        self.assertIsNot(second, first)
+        self.assertEqual(second.token, "222:new")
+
+        cfg.crypto_testnet = True
+        self.assertEqual(crypto.get_client(cfg).base_url, crypto.API_TESTNET)
+        crypto.set_client(None)
+
 
 class TestCryptoInvoices(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:

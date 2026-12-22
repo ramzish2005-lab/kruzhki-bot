@@ -23,16 +23,23 @@ class Setting:
     key: str
     attr: str
     label: str
-    kind: str  # "int" | "bool" | "text" | "float"
+    kind: str  # "int" | "bool" | "text" | "float" | "secret"
     minimum: float = 0
     maximum: float = 1_000_000
     hint: str = ""
+    upper: bool = False  # text/secret: привести к ВЕРХНЕМУ регистру
+    allow_empty: bool = False  # secret: пустое значение разрешено (выключить)
 
     def format(self, value: Any) -> str:
         if self.kind == "bool":
             return "вкл" if value else "выкл"
         if self.kind == "float":
             return f"{float(value):g}"
+        if self.kind == "secret":
+            text = str(value or "")
+            if not text:
+                return "не задан"
+            return f"••••{text[-4:]}" if len(text) > 4 else "••••"
         return str(value)
 
 
@@ -138,6 +145,34 @@ SETTINGS: tuple[Setting, ...] = (
         hint="1 — автор видит свои кружки в ленте, 0 — нет",
     ),
     Setting(
+        key="CRYPTO_BOT_TOKEN",
+        attr="crypto_token",
+        label="Токен @CryptoBot",
+        kind="secret",
+        maximum=200,
+        allow_empty=True,
+        hint=(
+            "Токен Crypto Pay: @CryptoBot → /pay → Create App → API token. "
+            "Пришли 0, чтобы выключить крипту"
+        ),
+    ),
+    Setting(
+        key="CRYPTO_ASSET",
+        attr="crypto_asset",
+        label="Валюта крипты",
+        kind="text",
+        maximum=10,
+        upper=True,
+        hint="USDT, TON, BTC, ETH — в чём выставлять счёт",
+    ),
+    Setting(
+        key="CRYPTO_TESTNET",
+        attr="crypto_testnet",
+        label="Крипта: тестовая сеть",
+        kind="bool",
+        hint="1 — testnet (@CryptoTestnetBot) для проверки, 0 — реальные деньги",
+    ),
+    Setting(
         key="CRYPTO_PRICE",
         attr="crypto_price",
         label="Цена пакета (крипта)",
@@ -171,15 +206,23 @@ def parse_value(setting: Setting, raw: str) -> Any:
             return False
         raise SettingError("Напиши 1 (включить) или 0 (выключить)")
 
-    if setting.kind == "text":
+    if setting.kind in ("text", "secret"):
         value = raw.strip().lstrip("@")
         if not value:
+            if setting.kind == "secret" and setting.allow_empty:
+                return ""
             raise SettingError("Нужно непустое значение")
+        if setting.kind == "secret" and value in ("0", "нет", "no", "выкл", "off", "-"):
+            if setting.allow_empty:
+                return ""
         if len(value) > setting.maximum:
             raise SettingError(f"Максимум: {setting.maximum} символов")
-        if not re.fullmatch(r"[A-Za-z0-9_]+", value):
+        if setting.kind == "secret":
+            if not re.fullmatch(r"[A-Za-z0-9_:.\-]+", value):
+                raise SettingError("Токен: только латиница, цифры и символы : _ . -")
+        elif not re.fullmatch(r"[A-Za-z0-9_]+", value):
             raise SettingError("Только латиница, цифры и _ (username без @)")
-        return value
+        return value.upper() if setting.upper else value
 
     if setting.kind == "float":
         try:

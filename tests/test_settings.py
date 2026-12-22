@@ -104,6 +104,53 @@ class TestSettings(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(SettingError):
             parse_value(BY_KEY["FEED_INCLUDE_OWN"], "может быть")
 
+    async def test_crypto_token_enables_crypto(self):
+        self.assertFalse(self.cfg.crypto_enabled)
+        await save_setting(self.db, self.cfg, "CRYPTO_BOT_TOKEN", "12345:AAH_test-tok", 1)
+
+        self.assertTrue(self.cfg.crypto_enabled)
+        self.assertEqual(self.cfg.crypto_token, "12345:AAH_test-tok")
+
+    async def test_crypto_token_masked_in_panel(self):
+        setting = BY_KEY["CRYPTO_BOT_TOKEN"]
+        self.assertEqual(setting.format(""), "не задан")
+        self.assertEqual(setting.format("12345:AAH_secret"), "••••cret")
+        self.assertNotIn("AAH", setting.format("12345:AAH_secret"))
+
+    async def test_crypto_token_can_be_disabled(self):
+        await save_setting(self.db, self.cfg, "CRYPTO_BOT_TOKEN", "12345:AAH", 1)
+        await save_setting(self.db, self.cfg, "CRYPTO_BOT_TOKEN", "0", 1)
+        self.assertEqual(self.cfg.crypto_token, "")
+        self.assertFalse(self.cfg.crypto_enabled)
+
+    async def test_crypto_token_rejects_garbage(self):
+        with self.assertRaises(SettingError):
+            parse_value(BY_KEY["CRYPTO_BOT_TOKEN"], "токен с пробелами и кириллицей")
+        self.assertFalse(self.cfg.crypto_enabled)
+
+    async def test_crypto_asset_is_uppercased(self):
+        await save_setting(self.db, self.cfg, "CRYPTO_ASSET", "ton", 1)
+        self.assertEqual(self.cfg.crypto_asset, "TON")
+
+    async def test_crypto_testnet_toggle(self):
+        await save_setting(self.db, self.cfg, "CRYPTO_TESTNET", "1", 1)
+        self.assertTrue(self.cfg.crypto_testnet)
+
+    async def test_crypto_token_survives_reload(self):
+        await save_setting(self.db, self.cfg, "CRYPTO_BOT_TOKEN", "777:AAH_live", 1)
+
+        fresh = make_config()  # как после перезапуска
+        self.assertFalse(fresh.crypto_enabled)
+        applied = await load_settings(self.db, fresh)
+        self.assertIn("CRYPTO_BOT_TOKEN", applied)
+        self.assertTrue(fresh.crypto_enabled)
+
+    async def test_crypto_rows_present_in_panel(self):
+        keys = {setting.key for setting, _ in current_rows(self.cfg)}
+        self.assertTrue(
+            {"CRYPTO_BOT_TOKEN", "CRYPTO_ASSET", "CRYPTO_PRICE", "CRYPTO_TESTNET"} <= keys
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

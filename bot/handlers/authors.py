@@ -55,6 +55,23 @@ def parse_payload(raw: str) -> int | None:
     return int(parts[1])
 
 
+def is_profile_payment(message: Message) -> bool:
+    """Оплата именно профиля.
+
+    Проверка обязана быть безопасной для ЛЮБОГО сообщения: раньше здесь стоял
+    фильтр, падавший на обычных сообщениях, и это ломало все хендлеры,
+    зарегистрированные после этого роутера.
+    """
+    payment = message.successful_payment
+    if payment is None:
+        return False
+    return (payment.invoice_payload or "").startswith(f"{PAYLOAD_PREFIX}:")
+
+
+def is_profile_checkout(query: PreCheckoutQuery) -> bool:
+    return (query.invoice_payload or "").startswith(f"{PAYLOAD_PREFIX}:")
+
+
 # ---------------------------------------------------------------- навигация
 
 
@@ -288,7 +305,7 @@ async def cb_buy(
     )
 
 
-@router.pre_checkout_query(F.invoice_payload.startswith(f"{PAYLOAD_PREFIX}:"))
+@router.pre_checkout_query(is_profile_checkout)
 async def pre_checkout(query: PreCheckoutQuery, db: Database) -> None:
     profile_id = parse_payload(query.invoice_payload)
     if profile_id is None:
@@ -303,9 +320,7 @@ async def pre_checkout(query: PreCheckoutQuery, db: Database) -> None:
     await query.answer(ok=True)
 
 
-@router.message(F.successful_payment.func(
-    lambda m: (m.invoice_payload or "").startswith(f"{PAYLOAD_PREFIX}:")
-))
+@router.message(is_profile_payment)
 async def on_profile_paid(message: Message, bot: Bot, db: Database, cfg: Config) -> None:
     payment = message.successful_payment
     assert payment is not None and message.from_user is not None

@@ -14,7 +14,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from aiogram import Bot, Dispatcher  # noqa: E402
+from aiogram import Bot  # noqa: E402
 from aiogram.client.session.base import BaseSession  # noqa: E402
 from aiogram.exceptions import TelegramBadRequest  # noqa: E402
 from aiogram.methods import TelegramMethod  # noqa: E402
@@ -31,8 +31,6 @@ from aiogram.types import (  # noqa: E402
 
 from bot.config import Config, Sponsor  # noqa: E402
 from bot.db import Database  # noqa: E402
-from bot.handlers import admin, feed, moderation, payments, sponsors, start, submit  # noqa: E402
-from run import DepsMiddleware  # noqa: E402
 
 USER_ID = 7001
 ADMIN_ID = 9001
@@ -125,39 +123,25 @@ class FlowTestCase(unittest.IsolatedAsyncioTestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        cls._cls_tmp = tempfile.TemporaryDirectory()
-        placeholder = Path(cls._cls_tmp.name) / "placeholder.db"
-        cls.middleware = DepsMiddleware(make_config(placeholder), Database(placeholder))
-        cls.dp = Dispatcher()
-        cls.dp.update.middleware(cls.middleware)
-        for router in (
-            admin.router,
-            moderation.router,
-            payments.router,
-            sponsors.router,
-            submit.router,
-            feed.router,
-            start.router,
-        ):
-            cls.dp.include_router(router)
+        from tests.harness import get_dispatcher
+
+        cls.dp, cls.middleware = get_dispatcher(make_config)
 
     @classmethod
     def tearDownClass(cls) -> None:
-        cls._cls_tmp.cleanup()
+        pass
 
     async def asyncSetUp(self) -> None:
+        from tests.harness import bind
+
         self._tmp = tempfile.TemporaryDirectory()
         self.db = Database(Path(self._tmp.name) / "flow.db")
         await self.db.connect()
         self.cfg = make_config(Path(self._tmp.name) / "flow.db")
-
-        # Подключаем свежие зависимости к уже собранному диспетчеру.
-        self.middleware.cfg = self.cfg
-        self.middleware.db = self.db
+        bind(self.cfg, self.db)
 
         self.session = FakeSession()
         self.bot = Bot(token="123:token", session=self.session)
-        self.dp = type(self).dp
         self._update_id = 0
 
     async def asyncTearDown(self) -> None:

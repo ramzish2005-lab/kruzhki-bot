@@ -270,6 +270,7 @@ async def cmd_admin(message: Message, cfg: Config, db: Database) -> None:
         "/settings — ⚙️ лимиты и цены (меняются сразу)\n"
         "/funnel — 📊 воронка пользователей за 30 дней и всё время\n"
         "/profiles_pending — 👤 очередь модерации профилей\n"
+        "/paysupport — поддержка пользователей по платежам\n"
         "/stats — статистика\n"
         "/pending — сколько на модерации\n"
         "/give <user_id> <views> — начислить просмотры\n"

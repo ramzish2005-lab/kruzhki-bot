@@ -9,7 +9,15 @@ from __future__ import annotations
 import logging
 
 from aiogram import Bot, F, Router
-from aiogram.types import CallbackQuery, LabeledPrice, Message, PreCheckoutQuery
+from aiogram.filters import Command
+from aiogram.types import (
+    CallbackQuery,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    LabeledPrice,
+    Message,
+    PreCheckoutQuery,
+)
 
 from .. import texts
 from ..config import Config
@@ -22,6 +30,27 @@ router = Router(name="payments")
 log = logging.getLogger(__name__)
 
 PAYLOAD_PREFIX = "views"
+
+
+@router.message(Command("paysupport"))
+async def cmd_payment_support(message: Message, cfg: Config) -> None:
+    """Канал поддержки по платежам Stars и CryptoBot."""
+    user_id = message.from_user.id if message.from_user else 0
+    contact = cfg.admin_contact.strip().lstrip("@")
+    text = (
+        "💳 <b>Поддержка по оплате</b>\n\n"
+        "Если оплата прошла, но просмотры или доступ не появились, напиши администратору. "
+        "Укажи, что покупал, примерное время и способ оплаты. Для Stars приложи ID операции "
+        "из Настройки → Мои Stars → История; для CryptoBot — данные счёта или перевода.\n\n"
+        f"Твой Telegram ID: <code>{user_id}</code>\n"
+        "Не отправляй пароль Telegram, коды входа или данные банковской карты."
+    )
+    markup = None
+    if contact:
+        markup = InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text=f"✍️ Написать @{contact}", url=f"https://t.me/{contact}")
+        ]])
+    await message.answer(text, reply_markup=markup)
 
 
 def _payload(user_id: int, views: int) -> str:

@@ -106,6 +106,15 @@ SETTINGS: tuple[Setting, ...] = (
         hint="Через сколько минут кружок исчезает из чата",
     ),
     Setting(
+        key="FEED_REPEAT_MINUTES",
+        attr="feed_repeat_minutes",
+        label="Повтор кружка через, мин",
+        kind="int",
+        minimum=0,
+        maximum=525_600,
+        hint="0 — один и тот же кружок пользователю больше не приходит никогда",
+    ),
+    Setting(
         key="NOTIFY_HOURS",
         attr="notify_hours",
         label="Часов между напоминаниями",

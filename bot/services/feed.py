@@ -41,9 +41,10 @@ async def show_next(message: Message, bot: Bot, db: Database, cfg: Config, user_
         await send_gate(bot, message.chat.id, cfg, gate)
         return False
 
-    # 2. Есть ли что показать. Кружок доступен повторно после истечения TTL.
+    # 2. Есть ли что показать. Случайный кружок, который юзер ещё не видел
+    #    (feed_repeat_minutes=0 — повторов не бывает вообще).
     video = await db.next_video_for_user(
-        user_id, cfg.feed_include_own, cfg.view_ttl_minutes
+        user_id, cfg.feed_include_own, cfg.feed_repeat_minutes
     )
     if video is None:
         await message.answer(texts.FEED_EMPTY_NEW, reply_markup=main_menu())

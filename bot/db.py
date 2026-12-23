@@ -651,7 +651,7 @@ class Database:
             "LEFT JOIN seen s ON s.video_id = v.id AND s.user_id = ? "
             f"WHERE v.status = 'published' AND {seen_condition} "
             f"{own_filter} "
-            "ORDER BY v.id ASC LIMIT 1"
+            "ORDER BY RANDOM() LIMIT 1"
         )
         async with self.conn.execute(sql, tuple(params)) as cur:
             row = await cur.fetchone()

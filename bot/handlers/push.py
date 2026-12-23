@@ -49,7 +49,7 @@ async def on_push_button(
         return
 
     video = await db.next_video_for_user(
-        user.user_id, cfg.feed_include_own, cfg.view_ttl_minutes
+        user.user_id, cfg.feed_include_own, cfg.feed_repeat_minutes
     )
     if video is None:
         await call.answer(texts.PUSH_EMPTY_FEED, show_alert=True)

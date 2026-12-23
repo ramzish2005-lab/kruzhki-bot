@@ -60,6 +60,9 @@ class Config:
     # Через сколько минут один и тот же кружок можно показать повторно.
     # 0 = никогда (одному пользователю кружок приходит только один раз).
     feed_repeat_minutes: int = 0
+    # Бесплатные просмотры: +N каждые M часов всем пользователям.
+    free_refill_views: int = 3
+    free_refill_hours: int = 12
     # Оплата криптой через @CryptoBot (Crypto Pay API).
     # Пока CRYPTO_BOT_TOKEN пуст — крипта выключена и кнопки не показываются.
     crypto_token: str = ""
@@ -201,6 +204,8 @@ def load_config() -> Config:
         profile_min_price=_int("PROFILE_MIN_PRICE", 5),
         view_ttl_minutes=_int("VIEW_TTL_MINUTES", 20),
         feed_repeat_minutes=_int("FEED_REPEAT_MINUTES", 0),
+        free_refill_views=_int("FREE_REFILL_VIEWS", 3),
+        free_refill_hours=_int("FREE_REFILL_HOURS", 12),
         crypto_token=_env("CRYPTO_BOT_TOKEN") or "",
         crypto_asset=(_env("CRYPTO_ASSET") or "USDT").upper(),
         crypto_price=_float("CRYPTO_PRICE", 0.3),

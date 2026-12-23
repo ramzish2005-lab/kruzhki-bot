@@ -36,6 +36,7 @@ from bot.handlers import (
 )
 from bot.services.cleanup import cleanup_loop
 from bot.services.crypto import crypto_loop
+from bot.services.free_views import free_views_loop
 from bot.services.push import notification_loop
 from bot.settings import load_settings
 from bot.services.relay import RelayMiddleware
@@ -186,11 +187,12 @@ async def main() -> None:
         await check_bot_rights(bot, cfg)
         await bot.delete_webhook(drop_pending_updates=True)
 
-        # Фоновые задачи: напоминания, удаление кружков, проверка крипто-счетов.
+        # Фоновые задачи: напоминания, удаление кружков, крипта, авто-бонус.
         tasks = [
             asyncio.create_task(notification_loop(bot, db, cfg)),
             asyncio.create_task(cleanup_loop(bot, db, cfg)),
             asyncio.create_task(crypto_loop(bot, db, cfg)),
+            asyncio.create_task(free_views_loop(bot, db, cfg)),
         ]
 
         try:

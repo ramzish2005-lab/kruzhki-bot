@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS users (
     bonus_granted    INTEGER NOT NULL DEFAULT 0,
     main_sub_ok      INTEGER NOT NULL DEFAULT 0,
     main_sub_checked TEXT,
+    last_free_grant_at TEXT,
     total_views      INTEGER NOT NULL DEFAULT 0,
     submitted        INTEGER NOT NULL DEFAULT 0,
     approved         INTEGER NOT NULL DEFAULT 0,
@@ -317,10 +318,18 @@ class Database:
             "referred_by": "INTEGER",
             "referrals": "INTEGER NOT NULL DEFAULT 0",
             "main_sub_checked": "TEXT",
+            "last_free_grant_at": "TEXT",
         }
         for name, ddl in new_columns.items():
             if name not in existing:
                 await self.conn.execute(f"ALTER TABLE users ADD COLUMN {name} {ddl}")
+
+        # У старых пользователей бесплатные просмотры уже выдавались при входе —
+        # отсчитываем 12 часов от регистрации, чтобы не сыпать бонус сразу.
+        await self.conn.execute(
+            "UPDATE users SET last_free_grant_at = created_at "
+            "WHERE last_free_grant_at IS NULL"
+        )
 
         # Напоминания: id сообщения и флаг «ещё актуально».
         async with self.conn.execute("PRAGMA table_info(push_notifications)") as cur:
@@ -366,8 +375,9 @@ class Database:
         if is_new:
             await self.conn.execute(
                 "INSERT INTO users (user_id, username, first_name, created_at, "
-                "last_seen_at, balance, free_granted) VALUES (?, ?, ?, ?, ?, ?, 1)",
-                (user_id, username, first_name, now, now, max(0, free_views)),
+                "last_seen_at, balance, free_granted, last_free_grant_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, 1, ?)",
+                (user_id, username, first_name, now, now, max(0, free_views), now),
             )
         else:
             await self.conn.execute(
@@ -844,6 +854,42 @@ class Database:
         ) as cur:
             rows = await cur.fetchall()
         return [int(row["user_id"]) for row in rows]
+
+    async def refill_free_views(self, views: int, hours: int, limit: int = 500) -> list[int]:
+        """Начисляет бесплатные просмотры тем, кому пора (раз в N часов).
+
+        Возвращает id пользователей, которым начислили сейчас.
+        Атомарный UPDATE-гард не даёт начислить дважды, даже если два цикла
+        проверят одного пользователя одновременно.
+        """
+        if views <= 0:
+            return []
+
+        cutoff = iso(utcnow() - timedelta(hours=max(1, hours)))
+        async with self.conn.execute(
+            "SELECT user_id FROM users WHERE blocked = 0 "
+            "AND (last_free_grant_at IS NULL OR last_free_grant_at <= ?) "
+            "ORDER BY last_free_grant_at LIMIT ?",
+            (cutoff, limit),
+        ) as cur:
+            rows = await cur.fetchall()
+
+        granted: list[int] = []
+        now = iso()
+        for row in rows:
+            user_id = int(row["user_id"])
+            cur = await self.conn.execute(
+                "UPDATE users SET balance = balance + ?, last_free_grant_at = ? "
+                "WHERE user_id = ? "
+                "AND (last_free_grant_at IS NULL OR last_free_grant_at <= ?)",
+                (views, now, user_id, cutoff),
+            )
+            if cur.rowcount > 0:
+                granted.append(user_id)
+
+        if granted:
+            await self.conn.commit()
+        return granted
 
     async def unseen_count(self, user_id: int, include_own: bool = False) -> int:
         """Сколько опубликованных кружков пользователь ещё не видел."""

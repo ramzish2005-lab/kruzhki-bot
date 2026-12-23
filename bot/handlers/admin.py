@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from aiogram import Bot, F, Router
 from aiogram.filters import Command, CommandObject
-from aiogram.types import Message
+from aiogram.types import CallbackQuery, Message
 
 from .. import texts
 from ..config import Config
 from ..db import Database
+from ..keyboards import ProfileModCB, profile_moderation_kb
 from .common import menu_for
 
 router = Router(name="admin")
@@ -38,6 +39,69 @@ async def cmd_stats(message: Message, cfg: Config, db: Database) -> None:
             sponsor_subs=stats.sponsor_subs,
         )
     )
+
+
+@router.message(Command("funnel"))
+async def cmd_funnel(message: Message, cfg: Config, db: Database) -> None:
+    if not _admin_only(message, cfg):
+        await message.answer(texts.ADMIN_ONLY)
+        return
+    from datetime import timedelta
+    from ..db import iso, utcnow
+    recent = await db.funnel(iso(utcnow() - timedelta(days=30)))
+    total = await db.funnel()
+    await message.answer(
+        "📊 <b>Воронка за 30 дней</b>\n"
+        f"Зарегистрировались: {recent['registered']}\n"
+        f"Посмотрели кружок: {recent['viewed']}\n"
+        f"Приглашённые друзья: {recent['invited']}\n"
+        f"Покупатели: {recent['buyers']}\n\n"
+        "<b>За всё время</b>\n"
+        f"Регистрации: {total['registered']} · просмотрели: {total['viewed']}\n"
+        f"Приглашённые: {total['invited']} · покупатели: {total['buyers']}"
+    )
+
+
+@router.message(Command("profiles_pending"))
+async def cmd_profiles_pending(message: Message, cfg: Config, db: Database) -> None:
+    if not _admin_only(message, cfg):
+        await message.answer(texts.ADMIN_ONLY)
+        return
+    profiles = await db.pending_profiles()
+    if not profiles:
+        await message.answer("Очередь профилей пуста.")
+        return
+    for profile in profiles:
+        await message.answer(
+            f"👤 <b>{profile.title}</b>\nАвтор: <code>{profile.owner_id}</code>\n"
+            f"Цена: {profile.price_stars} ⭐\n{profile.bio or 'Описание не указано'}",
+            reply_markup=profile_moderation_kb(profile.id),
+        )
+
+
+@router.callback_query(ProfileModCB.filter())
+async def profile_moderation(
+    call: CallbackQuery, callback_data: ProfileModCB, cfg: Config, db: Database, bot: Bot
+) -> None:
+    if not cfg.is_admin(call.from_user.id):
+        await call.answer(texts.ADMIN_ONLY, show_alert=True)
+        return
+    profile = await db.get_profile(callback_data.profile_id)
+    if profile is None or profile.approval_status != "pending":
+        await call.answer("Профиль уже обработан", show_alert=True)
+        return
+    status = "approved" if callback_data.action == "approve" else "rejected"
+    await db.set_profile_approval(profile.id, status)
+    await db.set_profile_active(profile.owner_id, status == "approved")
+    await call.answer("Профиль одобрен" if status == "approved" else "Профиль отклонён")
+    if call.message:
+        await call.message.edit_reply_markup(reply_markup=None)
+    try:
+        await bot.send_message(profile.owner_id,
+            "✅ Твой профиль одобрен и опубликован." if status == "approved"
+            else "❌ Профиль отклонён. Измени его и отправь на повторную проверку.")
+    except Exception:  # noqa: BLE001
+        pass
 
 
 @router.message(Command("give"))
@@ -204,6 +268,8 @@ async def cmd_admin(message: Message, cfg: Config, db: Database) -> None:
     await message.answer(
         "Админ-команды:\n"
         "/settings — ⚙️ лимиты и цены (меняются сразу)\n"
+        "/funnel — 📊 воронка пользователей за 30 дней и всё время\n"
+        "/profiles_pending — 👤 очередь модерации профилей\n"
         "/stats — статистика\n"
         "/pending — сколько на модерации\n"
         "/give <user_id> <views> — начислить просмотры\n"

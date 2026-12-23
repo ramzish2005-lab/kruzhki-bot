@@ -58,7 +58,7 @@ async def cb_crypto_pay(
         payload = f"shop:{user.user_id}:{views}"
     elif purpose == "profile":
         profile = await db.get_profile(target_id)
-        if profile is None or not profile.is_active:
+        if profile is None or not profile.is_active or profile.approval_status != "approved":
             await call.answer(texts.PROFILE_HIDDEN_BY_AUTHOR, show_alert=True)
             return
         if profile.owner_id == user.user_id:

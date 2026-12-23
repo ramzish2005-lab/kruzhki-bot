@@ -12,11 +12,13 @@ from bot import texts  # noqa: E402
 from bot.config import Sponsor  # noqa: E402
 from bot.db import Database  # noqa: E402
 from bot.keyboards import (  # noqa: E402
+    CategoryCB,
     CheckSubCB,
     FeedCB,
     MenuCB,
     ModerationCB,
     PayCB,
+    ProfileModCB,
     SponsorCB,
     feed_kb,
     main_menu,
@@ -75,6 +77,8 @@ def main() -> None:
     assert PayCB.unpack(PayCB(size=10).pack()).size == 10
     assert SponsorCB.unpack(SponsorCB(index=2).pack()).index == 2
     assert CheckSubCB.unpack(CheckSubCB(target="sponsors").pack()).target == "sponsors"
+    assert CategoryCB.unpack(CategoryCB(action="feed", category="fun").pack()).category == "fun"
+    assert ProfileModCB.unpack(ProfileModCB(action="approve", profile_id=3).pack()).profile_id == 3
 
     # 3. Клавиатуры собираются.
     keyboards = [

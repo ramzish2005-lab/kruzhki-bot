@@ -63,6 +63,7 @@ class Config:
     # Бесплатные просмотры: +N каждые M часов всем пользователям.
     free_refill_views: int = 3
     free_refill_hours: int = 12
+    max_submissions_per_day: int = 5
     # Оплата криптой через @CryptoBot (Crypto Pay API).
     # Пока CRYPTO_BOT_TOKEN пуст — крипта выключена и кнопки не показываются.
     crypto_token: str = ""
@@ -206,6 +207,7 @@ def load_config() -> Config:
         feed_repeat_minutes=_int("FEED_REPEAT_MINUTES", 0),
         free_refill_views=_int("FREE_REFILL_VIEWS", 3),
         free_refill_hours=_int("FREE_REFILL_HOURS", 12),
+        max_submissions_per_day=_int("MAX_SUBMISSIONS_PER_DAY", 5),
         crypto_token=_env("CRYPTO_BOT_TOKEN") or "",
         crypto_asset=(_env("CRYPTO_ASSET") or "USDT").upper(),
         crypto_price=_float("CRYPTO_PRICE", 0.3),

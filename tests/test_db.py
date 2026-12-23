@@ -154,5 +154,53 @@ class TestLikes(DbTestCase):
         self.assertFalse(await self.db.toggle_like(1, video.id))
 
 
+class TestNewFeatures(DbTestCase):
+    async def test_favorites_toggle_and_list(self):
+        await self.make_user()
+        video = await self.db.create_video(1, "F", "U", 5, category="animals")
+        await self.db.publish_video(video.id, 999)
+        self.assertTrue(await self.db.toggle_favorite(1, video.id))
+        self.assertTrue(await self.db.is_favorite(1, video.id))
+        self.assertEqual((await self.db.favorite_videos(1))[0].id, video.id)
+        self.assertFalse(await self.db.toggle_favorite(1, video.id))
+
+    async def test_category_and_popular_feed(self):
+        await self.make_user(1)
+        await self.make_user(2)
+        fun = await self.db.create_video(2, "FUN", "U1", 5, category="fun")
+        animals = await self.db.create_video(2, "PET", "U2", 5, category="animals")
+        await self.db.publish_video(fun.id, 999)
+        await self.db.publish_video(animals.id, 999)
+        await self.db.toggle_like(1, animals.id)
+        picked = await self.db.next_video_for_user(1, False, category="animals")
+        self.assertEqual(picked.id, animals.id)
+        picked = await self.db.next_video_for_user(1, False, popular=True)
+        self.assertEqual(picked.id, animals.id)
+
+    async def test_profile_requires_approval_and_has_analytics(self):
+        await self.make_user(1)
+        await self.make_user(2)
+        profile = await self.db.create_profile(1, "Профиль", "тест", 20, approval_status="pending")
+        self.assertEqual(await self.db.list_profiles(), [])
+        self.assertEqual(len(await self.db.pending_profiles()), 1)
+        self.assertTrue(await self.db.set_profile_approval(profile.id, "approved"))
+        self.assertEqual(len(await self.db.list_profiles()), 1)
+        video = await self.db.create_video(1, "F", "U", 5)
+        await self.db.publish_video(video.id, 999)
+        await self.db.attach_video_to_profile(profile.id, video.id)
+        await self.db.mark_seen(2, video.id)
+        self.assertEqual(await self.db.profile_analytics(profile.id), (1, 1, 0))
+
+    async def test_funnel_and_submission_count(self):
+        await self.make_user(1)
+        video = await self.db.create_video(1, "F", "U", 5)
+        cutoff = "2000-01-01T00:00:00+00:00"
+        self.assertEqual(await self.db.submission_count_since(1, cutoff), 1)
+        await self.db.mark_seen(1, video.id)
+        result = await self.db.funnel(cutoff)
+        self.assertEqual(result["registered"], 1)
+        self.assertEqual(result["viewed"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()

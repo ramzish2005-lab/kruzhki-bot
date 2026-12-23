@@ -46,6 +46,14 @@ class Setting:
 
 SETTINGS: tuple[Setting, ...] = (
     Setting(
+        key="MAX_SUBMISSIONS_PER_DAY",
+        attr="max_submissions_per_day",
+        label="Кружков за сутки",
+        kind="int",
+        maximum=1000,
+        hint="Максимум отправок на модерацию за последние 24 часа (0 — без лимита)",
+    ),
+    Setting(
         key="FREE_VIEWS",
         attr="free_views",
         label="Бесплатных просмотров",

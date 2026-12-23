@@ -25,6 +25,8 @@ class CheckSubCB(CallbackData, prefix="sub"):
 class FeedCB(CallbackData, prefix="feed"):
     action: str  # next | like | stop
     item_id: int = 0
+    source: str = "random"
+    category: str = ""
 
 
 class ModerationCB(CallbackData, prefix="mod"):
@@ -70,6 +72,9 @@ REPLY_BUTTONS: frozenset[str] = frozenset(
         "🏠 Меню",
         "⚙️ Настройки",
         "📈 Статистика",
+        "❤️ Избранное",
+        "🔥 Популярное",
+        "🗂 Категории",
     }
 )
 
@@ -83,16 +88,29 @@ class SponsorCB(CallbackData, prefix="sponsor"):
     index: int
 
 
+class CategoryCB(CallbackData, prefix="cat"):
+    action: str  # feed | submit
+    category: str
+
+
+class ProfileModCB(CallbackData, prefix="profilemod"):
+    action: str  # approve | reject
+    profile_id: int
+
+
 def main_menu() -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
     builder.button(text="▶️ Смотреть кружки", callback_data=MenuCB(action="feed"))
     builder.button(text="🔎 Лента авторов", callback_data=MenuCB(action="authors"))
     builder.button(text="📤 Отправить кружок", callback_data=MenuCB(action="submit"))
+    builder.button(text="🔥 Популярное", callback_data=MenuCB(action="popular"))
+    builder.button(text="❤️ Избранное", callback_data=MenuCB(action="favorites"))
+    builder.button(text="🗂 Категории", callback_data=MenuCB(action="categories"))
     builder.button(text="👥 Пригласить друга", callback_data=MenuCB(action="refs"))
     builder.button(text="🏆 Получить награду", callback_data=MenuCB(action="reward"))
     builder.button(text="🛒 Магазин", callback_data=MenuCB(action="shop"))
     builder.button(text="📊 Мои просмотры", callback_data=MenuCB(action="status"))
-    builder.adjust(2, 2, 2, 1)
+    builder.adjust(2, 2, 2, 2, 2)
     return builder.as_markup()
 
 
@@ -123,6 +141,8 @@ def reply_menu(is_admin: bool = False) -> ReplyKeyboardMarkup:
     rows = [
         [KeyboardButton(text="▶️ Смотреть кружки"), KeyboardButton(text="🔎 Лента авторов")],
         [KeyboardButton(text="📤 Отправить кружок"), KeyboardButton(text="📊 Мои просмотры")],
+        [KeyboardButton(text="🔥 Популярное"), KeyboardButton(text="❤️ Избранное")],
+        [KeyboardButton(text="🗂 Категории")],
         [KeyboardButton(text="👥 Пригласить друга"), KeyboardButton(text="🏆 Получить награду")],
         [KeyboardButton(text="🛒 Магазин")],
     ]
@@ -286,10 +306,11 @@ def crypto_invoice_kb(
     return builder.as_markup()
 
 
-def feed_kb(item_id: int) -> InlineKeyboardMarkup:
+def feed_kb(item_id: int, favorite: bool = False, source: str = "random", category: str = "") -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
-    builder.button(text="⏭ Дальше", callback_data=FeedCB(action="next", item_id=item_id).pack())
+    builder.button(text="⏭ Дальше", callback_data=FeedCB(action="next", item_id=item_id, source=source, category=category).pack())
     builder.button(text="❤️ Нравится", callback_data=FeedCB(action="like", item_id=item_id).pack())
+    builder.button(text="💔 Убрать из избранного" if favorite else "⭐ В избранное", callback_data=FeedCB(action="favorite", item_id=item_id, source=source, category=category).pack())
     builder.button(text="⏹ Стоп", callback_data=FeedCB(action="stop", item_id=item_id).pack())
     builder.adjust(2, 1)
     return builder.as_markup()
@@ -303,6 +324,14 @@ def moderation_kb(item_id: int) -> InlineKeyboardMarkup:
     builder.button(
         text="❌ Отклонить", callback_data=ModerationCB(action="no", item_id=item_id).pack()
     )
+    builder.adjust(2)
+    return builder.as_markup()
+
+
+def profile_moderation_kb(profile_id: int) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    builder.button(text="✅ Одобрить", callback_data=ProfileModCB(action="approve", profile_id=profile_id).pack())
+    builder.button(text="❌ Отклонить", callback_data=ProfileModCB(action="reject", profile_id=profile_id).pack())
     builder.adjust(2)
     return builder.as_markup()
 
@@ -368,6 +397,26 @@ def authors_list(items: list[tuple[int, str, int, int]]) -> InlineKeyboardMarkup
     builder.row(
         InlineKeyboardButton(text="◀️ Назад", callback_data=MenuCB(action="authors").pack())
     )
+    return builder.as_markup()
+
+
+def categories_kb(items: list[tuple[str, str]], action: str = "feed") -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    for category, label in items:
+        builder.row(InlineKeyboardButton(
+            text=label, callback_data=CategoryCB(action=action, category=category).pack()
+        ))
+    builder.row(InlineKeyboardButton(text="◀️ В меню", callback_data=MenuCB(action="status").pack()))
+    return builder.as_markup()
+
+
+def favorites_kb(items: list[tuple[int, str]]) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    for video_id, label in items:
+        builder.row(InlineKeyboardButton(
+            text=label, callback_data=FeedCB(action="open", item_id=video_id, source="favorites").pack()
+        ))
+    builder.row(InlineKeyboardButton(text="◀️ В меню", callback_data=MenuCB(action="status").pack()))
     return builder.as_markup()
 
 

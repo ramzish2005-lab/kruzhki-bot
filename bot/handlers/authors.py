@@ -22,6 +22,7 @@ from ..keyboards import (
     AuthorCB,
     MenuCB,
     authors_list,
+    profile_moderation_kb,
     feed_menu,
     my_profile_kb,
     profile_kb,
@@ -129,6 +130,9 @@ async def cb_open(
         return
 
     is_owner = profile.owner_id == call.from_user.id
+    if not is_owner and profile.approval_status != "approved":
+        await call.answer("Профиль сейчас не опубликован", show_alert=True)
+        return
     videos = await db.profile_videos(profile.id)
     bought = is_owner or await db.has_profile_purchase(call.from_user.id, profile.id)
 
@@ -209,6 +213,16 @@ async def cb_mine(call: CallbackQuery, db: Database, cfg: Config) -> None:
         ),
         reply_markup=my_profile_kb(True),
     )
+    if profile.approval_status == "pending":
+        await call.message.answer("⏳ Профиль ожидает проверки администратора.")
+    elif profile.approval_status == "rejected":
+        await call.message.answer("❌ Профиль отклонён. Измени его и отправь на повторную проверку.")
+    else:
+        shows, viewers, sales = await db.profile_analytics(profile.id)
+        await call.message.answer(
+            f"📈 <b>Статистика профиля</b>\nПоказы кружков: {shows}\n"
+            f"Уникальные зрители: {viewers}\nПродажи доступа: {sales}"
+        )
 
 
 # ------------------------------------------------------------ создание
@@ -249,7 +263,7 @@ async def on_bio(message: Message, state: FSMContext) -> None:
 
 
 @router.message(ProfileForm.price)
-async def on_price(message: Message, state: FSMContext, db: Database, cfg: Config) -> None:
+async def on_price(message: Message, state: FSMContext, db: Database, cfg: Config, bot: Bot) -> None:
     raw = (message.text or "").strip()
     if not raw.isdigit():
         await message.answer("Нужно целое число. Например: 25")
@@ -272,12 +286,23 @@ async def on_price(message: Message, state: FSMContext, db: Database, cfg: Confi
         data.get("title") or "Без названия",
         data.get("bio"),
         price,
+        approval_status="pending",
     )
 
     await message.answer(
-        texts.PROFILE_CREATED.format(title=profile.title, price=f"{price} ⭐"),
+        f"👤 Профиль «{profile.title}» отправлен на проверку. После одобрения он появится в ленте авторов.",
         reply_markup=my_profile_kb(True),
     )
+    for admin_id in cfg.admin_ids:
+        try:
+            await bot.send_message(
+                admin_id,
+                f"👤 <b>Профиль на проверку</b>\n{profile.title}\nАвтор: <code>{profile.owner_id}</code>\n"
+                f"Цена: {profile.price_stars} ⭐\n{profile.bio or 'Описание не указано'}",
+                reply_markup=profile_moderation_kb(profile.id),
+            )
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Не удалось отправить профиль администратору %s: %s", admin_id, exc)
 
 
 # ------------------------------------------------------------- покупка
@@ -294,6 +319,10 @@ async def cb_buy(
 
     if profile.owner_id == call.from_user.id:
         await call.answer(texts.PROFILE_SELF_PURCHASE, show_alert=True)
+        return
+
+    if not profile.is_active or profile.approval_status != "approved":
+        await call.answer("Профиль пока не опубликован", show_alert=True)
         return
 
     if await db.has_profile_purchase(call.from_user.id, profile.id):
@@ -320,7 +349,7 @@ async def pre_checkout(query: PreCheckoutQuery, db: Database) -> None:
         return
 
     profile = await db.get_profile(profile_id)
-    if profile is None or not profile.is_active:
+    if profile is None or not profile.is_active or profile.approval_status != "approved":
         await query.answer(ok=False, error_message=texts.PROFILE_HIDDEN_BY_AUTHOR)
         return
 

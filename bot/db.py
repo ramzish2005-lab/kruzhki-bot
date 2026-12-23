@@ -35,7 +35,8 @@ CREATE TABLE IF NOT EXISTS users (
     blocked          INTEGER NOT NULL DEFAULT 0,
     ref_code         TEXT,
     referred_by      INTEGER,
-    referrals        INTEGER NOT NULL DEFAULT 0
+    referrals        INTEGER NOT NULL DEFAULT 0,
+    submit_category TEXT NOT NULL DEFAULT 'other'
 );
 
 CREATE TABLE IF NOT EXISTS videos (
@@ -44,6 +45,7 @@ CREATE TABLE IF NOT EXISTS videos (
     author_id          INTEGER NOT NULL,
     file_id            TEXT NOT NULL,
     file_unique_id     TEXT,
+    category           TEXT NOT NULL DEFAULT 'other',
     duration           INTEGER NOT NULL DEFAULT 0,
     status             TEXT NOT NULL DEFAULT 'pending',
     created_at         TEXT NOT NULL,
@@ -54,6 +56,7 @@ CREATE TABLE IF NOT EXISTS videos (
 );
 
 CREATE INDEX IF NOT EXISTS idx_videos_status ON videos(status, id);
+CREATE INDEX IF NOT EXISTS idx_videos_category_status ON videos(category, status);
 
 CREATE TABLE IF NOT EXISTS seen (
     user_id       INTEGER NOT NULL,
@@ -67,6 +70,14 @@ CREATE TABLE IF NOT EXISTS seen (
 CREATE TABLE IF NOT EXISTS likes (
     user_id    INTEGER NOT NULL,
     video_id   INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, video_id)
+);
+CREATE INDEX IF NOT EXISTS idx_likes_video ON likes(video_id);
+
+CREATE TABLE IF NOT EXISTS favorites (
+    user_id INTEGER NOT NULL,
+    video_id INTEGER NOT NULL,
     created_at TEXT NOT NULL,
     PRIMARY KEY (user_id, video_id)
 );
@@ -144,7 +155,8 @@ CREATE TABLE IF NOT EXISTS profiles (
     updated_at  TEXT NOT NULL,
     is_active   INTEGER NOT NULL DEFAULT 1,
     views_total INTEGER NOT NULL DEFAULT 0,
-    sales       INTEGER NOT NULL DEFAULT 0
+    sales       INTEGER NOT NULL DEFAULT 0,
+    approval_status TEXT NOT NULL DEFAULT 'approved'
 );
 
 CREATE TABLE IF NOT EXISTS profile_purchases (
@@ -224,6 +236,7 @@ class Video:
     file_id: str
     duration: int
     status: str
+    category: str = "other"
 
 
 @dataclass(frozen=True)
@@ -236,6 +249,7 @@ class Profile:
     is_active: bool
     views_total: int
     sales: int
+    approval_status: str = "approved"
 
 
 @dataclass(frozen=True)
@@ -319,10 +333,24 @@ class Database:
             "referrals": "INTEGER NOT NULL DEFAULT 0",
             "main_sub_checked": "TEXT",
             "last_free_grant_at": "TEXT",
+            "submit_category": "TEXT NOT NULL DEFAULT 'other'",
         }
         for name, ddl in new_columns.items():
             if name not in existing:
                 await self.conn.execute(f"ALTER TABLE users ADD COLUMN {name} {ddl}")
+
+        async with self.conn.execute("PRAGMA table_info(videos)") as cur:
+            video_columns = {row["name"] for row in await cur.fetchall()}
+        if "category" not in video_columns:
+            await self.conn.execute(
+                "ALTER TABLE videos ADD COLUMN category TEXT NOT NULL DEFAULT 'other'"
+            )
+        async with self.conn.execute("PRAGMA table_info(profiles)") as cur:
+            profile_columns = {row["name"] for row in await cur.fetchall()}
+        if "approval_status" not in profile_columns:
+            await self.conn.execute(
+                "ALTER TABLE profiles ADD COLUMN approval_status TEXT NOT NULL DEFAULT 'approved'"
+            )
 
         # У старых пользователей бесплатные просмотры уже выдавались при входе —
         # отсчитываем 12 часов от регистрации, чтобы не сыпать бонус сразу.
@@ -551,13 +579,14 @@ class Database:
             return await cur.fetchone() is not None
 
     async def create_video(
-        self, author_id: int, file_id: str, file_unique_id: str | None, duration: int
+        self, author_id: int, file_id: str, file_unique_id: str | None, duration: int,
+        category: str = "other",
     ) -> Video:
         public_id = new_public_id()
         cur = await self.conn.execute(
             "INSERT INTO videos (public_id, author_id, file_id, file_unique_id, "
-            "duration, status, created_at) VALUES (?, ?, ?, ?, ?, 'pending', ?)",
-            (public_id, author_id, file_id, file_unique_id, duration, iso()),
+            "duration, category, status, created_at) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)",
+            (public_id, author_id, file_id, file_unique_id, duration, category, iso()),
         )
         await self.conn.execute(
             "UPDATE users SET submitted = submitted + 1 WHERE user_id = ?", (author_id,)
@@ -571,6 +600,7 @@ class Database:
             file_id=file_id,
             duration=duration,
             status="pending",
+            category=category,
         )
 
     async def get_video(self, video_id: int) -> Video | None:
@@ -636,7 +666,9 @@ class Database:
         return int(row["c"]) if row else 0
 
     async def next_video_for_user(
-        self, user_id: int, include_own: bool, seen_ttl_minutes: int = 0
+        self, user_id: int, include_own: bool, seen_ttl_minutes: int = 0,
+        category: str | None = None, favorites_only: bool = False,
+        popular: bool = False,
     ) -> Video | None:
         """Следующий непросмотренный опубликованный кружок.
 
@@ -652,16 +684,24 @@ class Database:
             seen_condition = "(s.video_id IS NULL OR s.last_seen_at < ?)"
             params.append(cutoff)
 
+        category_filter = ""
+        if category:
+            category_filter = "AND v.category = ?"
+            params.append(category)
         if not include_own:
             params.append(user_id)
+        favorite_join = "JOIN favorites f ON f.video_id = v.id AND f.user_id = ?" if favorites_only else ""
+        if favorites_only:
+            params.insert(0, user_id)
+        order = "(SELECT COUNT(*) FROM likes l WHERE l.video_id = v.id) DESC, v.id DESC" if popular else "RANDOM()"
 
         sql = (
-            "SELECT v.id, v.public_id, v.author_id, v.file_id, v.duration, v.status "
-            "FROM videos v "
+            "SELECT v.id, v.public_id, v.author_id, v.file_id, v.duration, v.status, v.category "
+            "FROM videos v " + favorite_join + " "
             "LEFT JOIN seen s ON s.video_id = v.id AND s.user_id = ? "
-            f"WHERE v.status = 'published' AND {seen_condition} "
+            f"WHERE v.status = 'published' AND {seen_condition} {category_filter} "
             f"{own_filter} "
-            "ORDER BY RANDOM() LIMIT 1"
+            f"ORDER BY {order} LIMIT 1"
         )
         async with self.conn.execute(sql, tuple(params)) as cur:
             row = await cur.fetchone()
@@ -674,7 +714,98 @@ class Database:
             file_id=row["file_id"],
             duration=row["duration"],
             status=row["status"],
+            category=row["category"],
         )
+
+    async def favorite_videos(self, user_id: int, limit: int = 20) -> list[Video]:
+        async with self.conn.execute(
+            "SELECT v.id, v.public_id, v.author_id, v.file_id, v.duration, v.status, v.category "
+            "FROM favorites f JOIN videos v ON v.id = f.video_id "
+            "WHERE f.user_id = ? AND v.status = 'published' "
+            "ORDER BY f.created_at DESC LIMIT ?", (user_id, limit)
+        ) as cur:
+            rows = await cur.fetchall()
+        return [Video(row["id"], row["public_id"], row["author_id"], row["file_id"],
+                      row["duration"], row["status"], row["category"]) for row in rows]
+
+    async def get_published_video(self, video_id: int) -> Video | None:
+        async with self.conn.execute(
+            "SELECT id, public_id, author_id, file_id, duration, status, category "
+            "FROM videos WHERE id = ? AND status = 'published'", (video_id,)
+        ) as cur:
+            row = await cur.fetchone()
+        if not row:
+            return None
+        return Video(row["id"], row["public_id"], row["author_id"], row["file_id"],
+                     row["duration"], row["status"], row["category"])
+
+    async def submission_count_since(self, user_id: int, cutoff: str) -> int:
+        async with self.conn.execute(
+            "SELECT COUNT(*) AS c FROM videos WHERE author_id = ? AND created_at >= ?",
+            (user_id, cutoff),
+        ) as cur:
+            row = await cur.fetchone()
+        return int(row["c"]) if row else 0
+
+    async def set_submit_category(self, user_id: int, category: str) -> None:
+        await self.conn.execute("UPDATE users SET submit_category = ? WHERE user_id = ?", (category, user_id))
+        await self.conn.commit()
+
+    async def submit_category(self, user_id: int) -> str:
+        async with self.conn.execute("SELECT submit_category FROM users WHERE user_id = ?", (user_id,)) as cur:
+            row = await cur.fetchone()
+        return str(row["submit_category"] or "other") if row else "other"
+
+    async def profile_analytics(self, profile_id: int) -> tuple[int, int, int]:
+        async with self.conn.execute(
+            "SELECT COALESCE(SUM(s.times), 0) AS shows, "
+            "COUNT(DISTINCT s.user_id) AS viewers, "
+            "(SELECT COUNT(*) FROM profile_purchases p WHERE p.profile_id = ?) AS sales "
+            "FROM profile_videos pv LEFT JOIN seen s ON s.video_id = pv.video_id "
+            "WHERE pv.profile_id = ?", (profile_id, profile_id)
+        ) as cur:
+            row = await cur.fetchone()
+        return (int(row["shows"]), int(row["viewers"]), int(row["sales"])) if row else (0, 0, 0)
+
+    async def funnel(self, cutoff: str | None = None) -> dict[str, int]:
+        where_users = "WHERE created_at >= ?" if cutoff else ""
+        seen_filter = "WHERE first_seen_at >= ?" if cutoff else ""
+        referral_filter = "WHERE created_at >= ?" if cutoff else ""
+        payment_filter = "WHERE created_at >= ?" if cutoff else ""
+        async with self.conn.execute(
+            "SELECT "
+            f"(SELECT COUNT(*) FROM users {where_users}) AS registered, "
+            f"(SELECT COUNT(DISTINCT user_id) FROM seen {seen_filter}) AS viewed, "
+            f"(SELECT COUNT(*) FROM referral_rewards {referral_filter}) AS invited, "
+            "(SELECT COUNT(DISTINCT buyer_id) FROM ("
+            f"SELECT user_id AS buyer_id FROM payments {payment_filter} UNION "
+            f"SELECT buyer_id FROM profile_purchases {payment_filter})) AS buyers",
+            ((cutoff, cutoff, cutoff, cutoff, cutoff) if cutoff else ()),
+        ) as cur:
+            row = await cur.fetchone()
+        assert row is not None
+        return {key: int(row[key]) for key in ("registered", "viewed", "invited", "buyers")}
+
+    async def is_favorite(self, user_id: int, video_id: int) -> bool:
+        async with self.conn.execute(
+            "SELECT 1 FROM favorites WHERE user_id = ? AND video_id = ?",
+            (user_id, video_id),
+        ) as cur:
+            return await cur.fetchone() is not None
+
+    async def toggle_favorite(self, user_id: int, video_id: int) -> bool:
+        if await self.is_favorite(user_id, video_id):
+            await self.conn.execute(
+                "DELETE FROM favorites WHERE user_id = ? AND video_id = ?", (user_id, video_id)
+            )
+            await self.conn.commit()
+            return False
+        await self.conn.execute(
+            "INSERT OR IGNORE INTO favorites (user_id, video_id, created_at) VALUES (?, ?, ?)",
+            (user_id, video_id, iso()),
+        )
+        await self.conn.commit()
+        return True
 
     async def mark_seen(self, user_id: int, video_id: int) -> None:
         now = iso()
@@ -973,16 +1104,18 @@ class Database:
     # -------------------------------------------------------------- profiles
 
     async def create_profile(
-        self, owner_id: int, title: str, bio: str | None, price_stars: int
+        self, owner_id: int, title: str, bio: str | None, price_stars: int,
+        approval_status: str = "approved",
     ) -> Profile:
         now = iso()
         await self.conn.execute(
             "INSERT INTO profiles (owner_id, title, bio, price_stars, created_at, "
-            "updated_at) VALUES (?, ?, ?, ?, ?, ?) "
+            "updated_at, approval_status) VALUES (?, ?, ?, ?, ?, ?, ?) "
             "ON CONFLICT(owner_id) DO UPDATE SET title = excluded.title, "
             "bio = excluded.bio, price_stars = excluded.price_stars, "
-            "updated_at = excluded.updated_at, is_active = 1",
-            (owner_id, title, bio, price_stars, now, now),
+            "updated_at = excluded.updated_at, is_active = 1, "
+            "approval_status = excluded.approval_status",
+            (owner_id, title, bio, price_stars, now, now, approval_status),
         )
         await self.conn.commit()
         profile = await self.get_profile_by_owner(owner_id)
@@ -1000,6 +1133,7 @@ class Database:
             is_active=bool(row["is_active"]),
             views_total=row["views_total"],
             sales=row["sales"],
+            approval_status=row["approval_status"],
         )
 
     async def get_profile_by_owner(self, owner_id: int) -> Profile | None:
@@ -1018,7 +1152,7 @@ class Database:
 
     async def list_profiles(self, limit: int = 20) -> list[Profile]:
         async with self.conn.execute(
-            "SELECT * FROM profiles WHERE is_active = 1 "
+            "SELECT * FROM profiles WHERE is_active = 1 AND approval_status = 'approved' "
             "ORDER BY sales DESC, id DESC LIMIT ?",
             (limit,),
         ) as cur:
@@ -1032,6 +1166,22 @@ class Database:
         )
         await self.conn.commit()
         return cur.rowcount > 0
+
+    async def set_profile_approval(self, profile_id: int, status: str) -> bool:
+        cur = await self.conn.execute(
+            "UPDATE profiles SET approval_status = ?, updated_at = ? WHERE id = ?",
+            (status, iso(), profile_id),
+        )
+        await self.conn.commit()
+        return cur.rowcount > 0
+
+    async def pending_profiles(self, limit: int = 20) -> list[Profile]:
+        async with self.conn.execute(
+            "SELECT * FROM profiles WHERE approval_status = 'pending' ORDER BY updated_at LIMIT ?",
+            (limit,),
+        ) as cur:
+            rows = await cur.fetchall()
+        return [self._row_to_profile(row) for row in rows]
 
     async def has_profile_purchase(self, buyer_id: int, profile_id: int) -> bool:
         async with self.conn.execute(
@@ -1051,7 +1201,7 @@ class Database:
         profile = await self.get_profile(profile_id)
         if profile is None:
             return None
-        if not profile.is_active and not allow_inactive:
+        if (not profile.is_active or profile.approval_status != "approved") and not allow_inactive:
             return None
         if buyer_id == profile.owner_id:
             return None

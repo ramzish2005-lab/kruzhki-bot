@@ -35,6 +35,20 @@ CREATE TABLE push_notifications (
     text_key TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
+CREATE TABLE videos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    public_id TEXT NOT NULL UNIQUE,
+    author_id INTEGER NOT NULL,
+    file_id TEXT NOT NULL,
+    file_unique_id TEXT,
+    duration INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'pending',
+    created_at TEXT NOT NULL,
+    published_at TEXT,
+    moderated_by INTEGER,
+    reject_reason TEXT,
+    storage_message_id INTEGER
+);
 """
 
 

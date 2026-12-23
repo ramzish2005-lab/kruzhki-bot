@@ -201,6 +201,23 @@ class TestNewFeatures(DbTestCase):
         self.assertEqual(result["registered"], 1)
         self.assertEqual(result["viewed"], 1)
 
+    async def test_legacy_video_schema_migrates_category_before_index(self):
+        await self.db.close()
+        self._tmp.cleanup()
+        self._tmp = tempfile.TemporaryDirectory()
+        path = Path(self._tmp.name) / "legacy.db"
+        import aiosqlite
+        async with aiosqlite.connect(path) as conn:
+            await conn.executescript(
+                "CREATE TABLE videos (id INTEGER PRIMARY KEY, public_id TEXT, author_id INTEGER, "
+                "file_id TEXT, file_unique_id TEXT, duration INTEGER, status TEXT, created_at TEXT);"
+            )
+        self.db = Database(path)
+        await self.db.connect()
+        async with self.db.conn.execute("PRAGMA table_info(videos)") as cur:
+            columns = {row["name"] for row in await cur.fetchall()}
+        self.assertIn("category", columns)
+
 
 if __name__ == "__main__":
     unittest.main()

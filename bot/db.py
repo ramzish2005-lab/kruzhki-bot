@@ -56,7 +56,6 @@ CREATE TABLE IF NOT EXISTS videos (
 );
 
 CREATE INDEX IF NOT EXISTS idx_videos_status ON videos(status, id);
-CREATE INDEX IF NOT EXISTS idx_videos_category_status ON videos(category, status);
 
 CREATE TABLE IF NOT EXISTS seen (
     user_id       INTEGER NOT NULL,
@@ -345,6 +344,9 @@ class Database:
             await self.conn.execute(
                 "ALTER TABLE videos ADD COLUMN category TEXT NOT NULL DEFAULT 'other'"
             )
+        await self.conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_videos_category_status ON videos(category, status)"
+        )
         async with self.conn.execute("PRAGMA table_info(profiles)") as cur:
             profile_columns = {row["name"] for row in await cur.fetchall()}
         if "approval_status" not in profile_columns:

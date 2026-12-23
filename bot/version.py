@@ -2,5 +2,5 @@
 
 from __future__ import annotations
 
-BUILD = "shop-1"
-FEATURES = "магазин, крипта, настройки в боте"
+BUILD = "feed-1"
+FEATURES = "магазин, крипта, настройки в боте, случайная лента без повторов"

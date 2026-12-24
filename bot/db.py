@@ -91,6 +91,19 @@ CREATE TABLE IF NOT EXISTS payments (
     created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS coupon_redemptions (
+    code       TEXT NOT NULL,
+    user_id    INTEGER NOT NULL,
+    views      INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (code, user_id)
+);
+CREATE TRIGGER IF NOT EXISTS trg_coupon_redemption_grant
+AFTER INSERT ON coupon_redemptions
+BEGIN
+    UPDATE users SET balance = balance + NEW.views WHERE user_id = NEW.user_id;
+END;
+
 CREATE TABLE IF NOT EXISTS purchase_events (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id    INTEGER NOT NULL,
@@ -481,6 +494,16 @@ class Database:
             "UPDATE users SET balance = balance + ? WHERE user_id = ?", (views, user_id)
         )
         await self.conn.commit()
+
+    async def redeem_coupon(self, user_id: int, code: str, views: int) -> bool:
+        """Активирует купон для пользователя один раз и атомарно начисляет просмотры."""
+        cur = await self.conn.execute(
+            "INSERT INTO coupon_redemptions (code, user_id, views, created_at) "
+            "VALUES (?, ?, ?, ?) ON CONFLICT(code, user_id) DO NOTHING",
+            (code, user_id, views, iso()),
+        )
+        await self.conn.commit()
+        return cur.rowcount > 0
 
     async def spend_view(self, user_id: int) -> bool:
         """Списывает один просмотр атомарно. False — если баланс пуст."""

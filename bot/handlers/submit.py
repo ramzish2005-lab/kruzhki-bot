@@ -11,8 +11,7 @@ from aiogram.types import CallbackQuery, Message
 from .. import texts
 from ..config import Config
 from ..db import Database, iso, utcnow
-from ..keyboards import CategoryCB, MenuCB, categories_kb, moderation_kb, reply_menu
-from ..catalog import CATEGORIES, CATEGORY_LABELS
+from ..keyboards import MenuCB, moderation_kb, reply_menu
 from .common import ensure_user
 
 router = Router(name="submit")
@@ -26,11 +25,8 @@ SUBMIT_BUTTONS = {"📤 Отправить кружок"}
 async def ask_video_message(message: Message, db: Database, cfg: Config) -> None:
     assert message.from_user is not None
     user = await ensure_user(message.from_user, db, cfg)
-    category = await db.submit_category(user.user_id)
-    await message.answer(
-        texts.SUBMIT_ASK + f"\nКатегория: <b>{CATEGORY_LABELS.get(category, '🎬 Без категории')}</b>",
-        reply_markup=categories_kb(list(CATEGORIES), action="submit"),
-    )
+    await db.set_submit_category(user.user_id, "other")
+    await message.answer(texts.SUBMIT_ASK)
 
 
 @router.callback_query(MenuCB.filter(F.action == "submit"))
@@ -38,25 +34,8 @@ async def ask_video_callback(call: CallbackQuery, db: Database, cfg: Config) -> 
     user = await ensure_user(call.from_user, db, cfg)
     await call.answer()
     if call.message:
-        category = await db.submit_category(user.user_id)
-        await call.message.answer(
-            texts.SUBMIT_ASK + f"\nКатегория: <b>{CATEGORY_LABELS.get(category, '🎬 Без категории')}</b>",
-            reply_markup=categories_kb(list(CATEGORIES), action="submit"),
-        )
-
-
-@router.callback_query(CategoryCB.filter(F.action == "submit"))
-async def choose_submit_category(call: CallbackQuery, callback_data: CategoryCB, db: Database) -> None:
-    valid = dict(CATEGORIES)
-    if callback_data.category not in valid:
-        await call.answer("Категория не найдена", show_alert=True)
-        return
-    await db.set_submit_category(call.from_user.id, callback_data.category)
-    await call.answer("Категория сохранена")
-    if call.message:
-        await call.message.answer(
-            f"Категория выбрана: <b>{valid[callback_data.category]}</b>. Теперь отправь кружок."
-        )
+        await db.set_submit_category(user.user_id, "other")
+        await call.message.answer(texts.SUBMIT_ASK)
 
 
 @router.message(F.video_note)
@@ -87,7 +66,7 @@ async def on_video_note(message: Message, bot: Bot, db: Database, cfg: Config) -
         file_id=note.file_id,
         file_unique_id=note.file_unique_id,
         duration=note.duration,
-        category=await db.submit_category(user.user_id),
+        category="other",
     )
 
     caption = texts.MODERATION_CAPTION.format(
@@ -113,8 +92,6 @@ async def on_video_note(message: Message, bot: Bot, db: Database, cfg: Config) -
             "Не удалось отправить кружок на проверку. Попробуй позже."
         )
         return
-
-    await db.set_submit_category(user.user_id, "other")
 
     await message.answer(
         texts.SUBMIT_ACCEPTED,

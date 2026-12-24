@@ -20,6 +20,7 @@ from bot.db import Database
 from bot.handlers import (
     admin,
     authors,
+    coupons,
     crypto as crypto_handler,
     feed,
     ingest,
@@ -107,6 +108,7 @@ def build_dispatcher(cfg: Config, db: Database) -> Dispatcher:
     dp.include_router(settings_handler.router)
     dp.include_router(referrals.router)
     dp.include_router(rewards.router)
+    dp.include_router(coupons.router)
     dp.include_router(authors.router)
     dp.include_router(push_handler.router)
     dp.include_router(moderation.router)

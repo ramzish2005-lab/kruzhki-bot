@@ -364,16 +364,6 @@ def push_kb(notification_id: int) -> InlineKeyboardMarkup:
     return builder.as_markup()
 
 
-def categories_kb(items: list[tuple[str, str]], action: str = "feed") -> InlineKeyboardMarkup:
-    builder = InlineKeyboardBuilder()
-    for category, label in items:
-        builder.row(InlineKeyboardButton(
-            text=label, callback_data=CategoryCB(action=action, category=category).pack()
-        ))
-    builder.row(InlineKeyboardButton(text="◀️ В меню", callback_data=MenuCB(action="status").pack()))
-    return builder.as_markup()
-
-
 def favorites_kb(items: list[tuple[int, str]]) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
     for video_id, label in items:

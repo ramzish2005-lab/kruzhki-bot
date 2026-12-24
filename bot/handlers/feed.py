@@ -7,9 +7,9 @@ from aiogram.types import CallbackQuery, Message
 
 from ..config import Config
 from ..db import Database
-from ..keyboards import CategoryCB, FeedCB, MenuCB, categories_kb, favorites_kb, feed_kb, main_menu
+from ..keyboards import CategoryCB, FeedCB, MenuCB, favorites_kb, feed_kb, main_menu
 from ..services.feed import show_next, show_video_by_id
-from ..catalog import CATEGORIES, CATEGORY_LABELS
+from ..catalog import CATEGORY_LABELS
 from .common import ensure_user, menu_for, require_access_callback, require_access_message
 
 router = Router(name="feed")
@@ -73,27 +73,19 @@ async def send_favorites(message: Message, db: Database, user_id: int) -> None:
     await message.answer("❤️ Твои сохранённые кружки:", reply_markup=favorites_kb(items))
 
 
-@router.message(F.text == "🗂 Категории")
-async def categories_reply(message: Message) -> None:
-    await message.answer("Выбери категорию кружков:", reply_markup=categories_kb(list(CATEGORIES), action="feed"))
+@router.message(F.text.in_({"🗂 Категории", "🔎 Лента авторов"}))
+async def removed_discovery_reply(message: Message) -> None:
+    await message.answer("Этот раздел убран. Открой /menu, чтобы выбрать доступные действия.")
 
 
 @router.callback_query(MenuCB.filter(F.action == "categories"))
-async def categories_menu(call: CallbackQuery) -> None:
-    await call.answer()
-    if call.message:
-        await call.message.answer("Выбери категорию кружков:", reply_markup=categories_kb(list(CATEGORIES), action="feed"))
+async def removed_categories_menu(call: CallbackQuery) -> None:
+    await call.answer("Раздел категорий убран.", show_alert=True)
 
 
 @router.callback_query(CategoryCB.filter(F.action == "feed"))
-async def category_feed(call: CallbackQuery, callback_data: CategoryCB, bot: Bot, db: Database, cfg: Config) -> None:
-    user = await require_access_callback(call, bot, db, cfg)
-    if user and call.message:
-        await call.answer()
-        shown = await show_next(call.message, bot, db, cfg, user.user_id, source="category", category=callback_data.category)
-        if shown:
-            from .referrals import reward_if_subscribed
-            await reward_if_subscribed(bot, db, cfg, user.user_id)
+async def removed_category_filter(call: CallbackQuery) -> None:
+    await call.answer("Раздел категорий убран.", show_alert=True)
 
 
 @router.callback_query(MenuCB.filter(F.action == "feed"))
@@ -110,6 +102,9 @@ async def cb_start_feed(call: CallbackQuery, bot: Bot, db: Database, cfg: Config
 async def cb_next(
     call: CallbackQuery, callback_data: FeedCB, bot: Bot, db: Database, cfg: Config
 ) -> None:
+    if callback_data.source == "category":
+        await call.answer("Раздел категорий убран.", show_alert=True)
+        return
     user = await require_access_callback(call, bot, db, cfg)
     if user is None:
         return

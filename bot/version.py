@@ -2,5 +2,5 @@
 
 from __future__ import annotations
 
-BUILD = "discover-2"
-FEATURES = "избранное, популярное по лайкам, категории, статистика авторов, воронка, модерация профилей, /paysupport"
+BUILD = "sales-1"
+FEATURES = "понятные цены оплаты, пакет в гейте, воронка покупок, скрыты категории и лента авторов, /paysupport"

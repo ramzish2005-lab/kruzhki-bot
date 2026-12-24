@@ -41,7 +41,7 @@ async def show_next(
     #    а не сообщение «кружки закончились».
     gate = await resolve_gate(bot, db, cfg, user)
     if gate is not Gate.OK:
-        await send_gate(bot, message.chat.id, cfg, gate)
+        await send_gate(bot, message.chat.id, cfg, gate, db)
         return False
 
     # 2. Есть ли что показать. Случайный кружок, который юзер ещё не видел
@@ -60,7 +60,7 @@ async def show_next(
     if not await db.spend_view(user_id):
         user = await db.get_user(user_id) or user
         gate = await resolve_gate(bot, db, cfg, user)
-        await send_gate(bot, message.chat.id, cfg, gate)
+        await send_gate(bot, message.chat.id, cfg, gate, db)
         return False
 
     try:
@@ -102,7 +102,7 @@ async def show_video_by_id(
         return False
     gate = await resolve_gate(bot, db, cfg, user)
     if gate is not Gate.OK:
-        await send_gate(bot, message.chat.id, cfg, gate)
+        await send_gate(bot, message.chat.id, cfg, gate, db)
         return False
     video = await db.get_published_video(video_id)
     if video is None or (not cfg.feed_include_own and video.author_id == user_id):
@@ -110,7 +110,7 @@ async def show_video_by_id(
         return False
     if not await db.spend_view(user_id):
         user = await db.get_user(user_id) or user
-        await send_gate(bot, message.chat.id, cfg, await resolve_gate(bot, db, cfg, user))
+        await send_gate(bot, message.chat.id, cfg, await resolve_gate(bot, db, cfg, user), db)
         return False
     try:
         sent = await bot.send_video_note(

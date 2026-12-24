@@ -47,7 +47,8 @@ class TestShopPrices(unittest.TestCase):
 
     def test_price_list_lines(self):
         line = PACKS[2].line(self.cfg)
-        self.assertEqual(line, "• 200 просмотров — $2.50 (-25%)")
+        self.assertEqual(line, "• 200 просмотров — 188 ⭐ ($2.50) (-25%)")
+        self.assertIn("13 ⭐", PACKS[0].button(self.cfg))
 
     def test_usd_rate_is_used(self):
         cfg = make_config(shop_usd_rate=180.0)

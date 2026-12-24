@@ -104,7 +104,7 @@ class TestFeedOrder(unittest.IsolatedAsyncioTestCase):
         buttons = self.buttons()
         self.assertIn("Пригласи друга", combined)
         self.assertIn("Пригласить друга", buttons)
-        self.assertIn("Купить", buttons)
+        self.assertIn("Начать с 10 просмотров — 13 ⭐", buttons)
         self.assertNotIn("нет кружков", combined)
 
     async def test_views_left_but_empty_feed(self):

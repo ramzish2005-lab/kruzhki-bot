@@ -21,9 +21,7 @@ from ..db import Database
 from ..keyboards import (
     AuthorCB,
     MenuCB,
-    authors_list,
     profile_moderation_kb,
-    feed_menu,
     my_profile_kb,
     profile_kb,
 )
@@ -77,41 +75,14 @@ def is_profile_checkout(query: PreCheckoutQuery) -> bool:
 # ---------------------------------------------------------------- навигация
 
 
-@router.message(F.text == "🔎 Лента авторов")
-async def cmd_authors(message: Message, cfg: Config) -> None:
-    await message.answer(
-        texts.FEED_TEXT.format(share=cfg.author_share_percent),
-        reply_markup=feed_menu(),
-    )
+@router.callback_query(AuthorCB.filter(F.action == "feed"))
+async def cb_feed_removed(call: CallbackQuery) -> None:
+    await call.answer("Лента авторов убрана.", show_alert=True)
 
 
 @router.callback_query(MenuCB.filter(F.action == "authors"))
-async def cb_authors(call: CallbackQuery, cfg: Config) -> None:
-    await call.answer()
-    if call.message:
-        await call.message.answer(
-            texts.FEED_TEXT.format(share=cfg.author_share_percent),
-            reply_markup=feed_menu(),
-        )
-
-
-@router.callback_query(AuthorCB.filter(F.action == "feed"))
-async def cb_feed(call: CallbackQuery, db: Database, cfg: Config) -> None:
-    profiles = await db.list_profiles(limit=15)
-    await call.answer()
-
-    if not call.message:
-        return
-
-    if not profiles:
-        await call.message.answer(texts.FEED_EMPTY, reply_markup=feed_menu())
-        return
-
-    items = [(p.id, p.title, p.price_stars, p.sales) for p in profiles]
-    await call.message.answer(
-        texts.FEED_TEXT.format(share=cfg.author_share_percent),
-        reply_markup=authors_list(items),
-    )
+async def cb_old_authors_menu(call: CallbackQuery) -> None:
+    await call.answer("Лента авторов убрана.", show_alert=True)
 
 
 @router.callback_query(AuthorCB.filter(F.action == "open"))

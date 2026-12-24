@@ -21,6 +21,7 @@ log = logging.getLogger(__name__)
 async def show_shop(message: Message, user_id: int, db: Database, cfg: Config) -> None:
     """Экран магазина: баланс просмотров, монеты и список пакетов."""
     user = await db.get_user(user_id)
+    await db.track_purchase_event(user_id, "shop_opened")
     coins, _earned = await db.coin_balance(user_id)
     lines = "\n".join(pack.line(cfg) for pack in PACKS)
     rows = [(pack.views, pack.button(cfg)) for pack in PACKS]
@@ -48,7 +49,8 @@ async def cb_shop(call: CallbackQuery, db: Database, cfg: Config) -> None:
 
 
 async def _send_stars_invoice(
-    call: CallbackQuery, bot: Bot, cfg: Config, views: int
+    call: CallbackQuery, bot: Bot, cfg: Config, db: Database, views: int,
+    source: str = "shop",
 ) -> None:
     pack = find_pack(views)
     if pack is None:
@@ -77,6 +79,8 @@ async def _send_stars_invoice(
             currency=currency,
             prices=prices,
         )
+        await db.track_purchase_event(call.from_user.id, "invoice_created", pack.views,
+                                      "stars" if cfg.payment_mode == "stars" else "provider", source)
     except Exception as exc:  # noqa: BLE001
         log.exception("Не удалось выставить счёт магазина: %s", exc)
         await bot.send_message(call.from_user.id, texts.ERROR)
@@ -84,7 +88,7 @@ async def _send_stars_invoice(
 
 @router.callback_query(ShopCB.filter(F.method == "auto"))
 async def cb_pack(
-    call: CallbackQuery, callback_data: ShopCB, bot: Bot, cfg: Config
+    call: CallbackQuery, callback_data: ShopCB, bot: Bot, db: Database, cfg: Config
 ) -> None:
     pack = find_pack(callback_data.views)
     if pack is None:
@@ -92,26 +96,30 @@ async def cb_pack(
         return
 
     await call.answer()
+    await db.track_purchase_event(call.from_user.id, "package_selected", pack.views, source=callback_data.source)
     if not cfg.crypto_enabled:
-        await _send_stars_invoice(call, bot, cfg, pack.views)
+        await _send_stars_invoice(call, bot, cfg, db, pack.views, callback_data.source)
         return
 
+    invoice_method = "⭐ Звёздами" if cfg.payment_mode == "stars" else "💳 Картой"
+    invoice_label = f"{invoice_method} — {pack.pay_label(cfg)}"
     await bot.send_message(
         call.from_user.id,
         texts.SHOP_CHOICE.format(
             views=pack.views,
-            stars=pack.stars(cfg),
+            method=invoice_method,
+            price=pack.pay_label(cfg),
             crypto=pack.crypto_label(cfg),
         ),
         reply_markup=shop_choice_kb(
-            pack.views, f"{pack.stars(cfg)} ⭐", pack.crypto_label(cfg)
+            pack.views, invoice_label, pack.crypto_label(cfg), callback_data.source
         ),
     )
 
 
 @router.callback_query(ShopCB.filter(F.method == "stars"))
 async def cb_pack_stars(
-    call: CallbackQuery, callback_data: ShopCB, bot: Bot, cfg: Config
+    call: CallbackQuery, callback_data: ShopCB, bot: Bot, db: Database, cfg: Config
 ) -> None:
     await call.answer()
-    await _send_stars_invoice(call, bot, cfg, callback_data.views)
+    await _send_stars_invoice(call, bot, cfg, db, callback_data.views, callback_data.source)

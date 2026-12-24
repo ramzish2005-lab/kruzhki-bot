@@ -155,15 +155,9 @@ async def cb_help(call: CallbackQuery, cfg: Config) -> None:
             lines.append(
                 f"3. Подписки на каналы-партнёры → +{cfg.bonus_views} просмотров."
             )
-            lines.append(
-                f"4. Дальше пакеты по {cfg.pay_pack_size} просмотров за "
-                f"{price_label(cfg)}."
-            )
+            lines.append("4. Дальше выбери пакет просмотров в магазине.")
         else:
-            lines.append(
-                f"3. Дальше пакеты по {cfg.pay_pack_size} просмотров за "
-                f"{price_label(cfg)}."
-            )
+            lines.append("3. Дальше выбери пакет просмотров в магазине.")
         lines.append("")
         lines.append(
             "Свой кружок можно прислать в любой момент — после проверки он попадёт в ленту."

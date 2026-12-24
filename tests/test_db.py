@@ -201,6 +201,15 @@ class TestNewFeatures(DbTestCase):
         self.assertEqual(result["registered"], 1)
         self.assertEqual(result["viewed"], 1)
 
+    async def test_purchase_funnel_tracks_events_and_unique_users(self):
+        await self.make_user(1)
+        await self.db.track_purchase_event(1, "gate_shown", 10)
+        await self.db.track_purchase_event(1, "package_selected", 10, source="gate")
+        await self.db.track_purchase_event(1, "invoice_created", 10, "stars", "gate")
+        funnel = await self.db.purchase_funnel()
+        self.assertEqual(funnel["gate_shown"], (1, 1))
+        self.assertEqual(funnel["invoice_created"], (1, 1))
+
     async def test_legacy_video_schema_migrates_category_before_index(self):
         await self.db.close()
         self._tmp.cleanup()

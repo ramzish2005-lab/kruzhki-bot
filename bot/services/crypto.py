@@ -238,17 +238,22 @@ async def settle_invoice(
         views=invoice.views if invoice.purpose == "views" else 0,
     )
 
+    if invoice.purpose in {"views", "shop"}:
+        await db.track_purchase_event(invoice.user_id, "payment_completed", invoice.views, "crypto", "crypto")
+
     if invoice.purpose == "profile":
         await _settle_profile(bot, db, cfg, invoice)
         return True
 
     user = await db.get_user(invoice.user_id)
+    from ..keyboards import payment_success_kb
     await _notify(
         bot,
         invoice.user_id,
         texts.CRYPTO_PAID_VIEWS.format(
             views=invoice.views, balance=user.balance if user else invoice.views
         ),
+        reply_markup=payment_success_kb(),
     )
     return True
 
@@ -280,9 +285,9 @@ async def _settle_profile(
     )
 
 
-async def _notify(bot: Bot, chat_id: int, text: str) -> None:
+async def _notify(bot: Bot, chat_id: int, text: str, reply_markup=None) -> None:
     try:
-        await bot.send_message(chat_id, text)
+        await bot.send_message(chat_id, text, reply_markup=reply_markup)
     except Exception as exc:  # noqa: BLE001
         log.info("Не удалось отправить сообщение %s: %s", chat_id, exc)
 

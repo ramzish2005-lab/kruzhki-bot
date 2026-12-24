@@ -47,7 +47,7 @@ async def require_access_message(
     assert message.from_user is not None
     user, gate = await gate_for(message.from_user, bot, db, cfg)
     if gate is not Gate.OK:
-        await send_gate(bot, message.chat.id, cfg, gate)
+        await send_gate(bot, message.chat.id, cfg, gate, db)
         return None
     return user
 
@@ -58,7 +58,7 @@ async def require_access_callback(
     """То же для callback-кнопок."""
     user, gate = await gate_for(call.from_user, bot, db, cfg)
     if gate is not Gate.OK:
-        await send_gate(bot, call.message.chat.id if call.message else call.from_user.id, cfg, gate)
+        await send_gate(bot, call.message.chat.id if call.message else call.from_user.id, cfg, gate, db)
         await call.answer()
         return None
     return user
@@ -74,9 +74,8 @@ def status_text(user: User, cfg: Config) -> str:
         f"✅ Принято в ленту: <b>{user.approved}</b>\n"
         f"👥 Приглашено друзей: <b>{user.referrals}</b>\n"
         "━━━━━━━━━━━━━━\n"
-        f"<i>{cfg.free_views} бесплатных, "
-        f"+{cfg.referral_views} за друга, "
-        f"пакет {cfg.pay_pack_size} за {price_label(cfg)}</i>"
+        f"<i>{cfg.free_views} бесплатных, +{cfg.referral_views} за друга. "
+        "Пакеты просмотров — в магазине.</i>"
     )
 
 

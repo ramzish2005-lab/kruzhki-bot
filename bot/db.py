@@ -91,6 +91,17 @@ CREATE TABLE IF NOT EXISTS payments (
     created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS purchase_events (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id    INTEGER NOT NULL,
+    event      TEXT NOT NULL,
+    views      INTEGER NOT NULL DEFAULT 0,
+    method     TEXT NOT NULL DEFAULT '',
+    source     TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_purchase_events_created ON purchase_events(created_at, event);
+
 CREATE TABLE IF NOT EXISTS crypto_invoices (
     invoice_id TEXT PRIMARY KEY,
     user_id    INTEGER NOT NULL,
@@ -859,6 +870,31 @@ class Database:
         )
         await self.conn.commit()
         return True
+
+    async def track_purchase_event(
+        self, user_id: int, event: str, views: int = 0,
+        method: str = "", source: str = "",
+    ) -> None:
+        await self.conn.execute(
+            "INSERT INTO purchase_events (user_id, event, views, method, source, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (user_id, event, views, method, source, iso()),
+        )
+        await self.conn.commit()
+
+    async def purchase_funnel(self, cutoff: str | None = None) -> dict[str, tuple[int, int]]:
+        sql = (
+            "SELECT event, COUNT(*) AS events, COUNT(DISTINCT user_id) AS users "
+            "FROM purchase_events "
+        )
+        params: tuple[object, ...] = ()
+        if cutoff:
+            sql += "WHERE created_at >= ? "
+            params = (cutoff,)
+        sql += "GROUP BY event"
+        async with self.conn.execute(sql, params) as cur:
+            rows = await cur.fetchall()
+        return {str(row["event"]): (int(row["events"]), int(row["users"])) for row in rows}
 
     # ----------------------------------------------------------------- crypto
 

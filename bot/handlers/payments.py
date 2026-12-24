@@ -22,7 +22,7 @@ from aiogram.types import (
 from .. import texts
 from ..config import Config
 from ..db import Database
-from ..keyboards import PayCB, main_menu, pay_choice_kb
+from ..keyboards import PayCB, pay_choice_kb, payment_success_kb
 from ..services.crypto import amount_label
 from .common import ensure_user, menu_for, price_label
 
@@ -108,6 +108,8 @@ async def buy_pack(
             currency=currency,
             prices=prices,
         )
+        await db.track_purchase_event(user.user_id, "invoice_created", views,
+                                      "stars" if cfg.payment_mode == "stars" else "provider", "legacy_gate")
     except Exception as exc:  # noqa: BLE001
         log.exception("Не удалось выставить счёт: %s", exc)
         await bot.send_message(call.from_user.id, texts.ERROR)
@@ -146,11 +148,15 @@ async def on_paid(message: Message, bot: Bot, db: Database, cfg: Config) -> None
         await message.answer(texts.PAY_ALREADY)
         return
 
+    await db.track_purchase_event(user_id, "payment_completed", views, payment.currency.lower())
+
     user = await db.get_user(user_id)
     await message.answer(
         texts.PAY_SUCCESS.format(views=views),
-        reply_markup=menu_for(user, cfg) if user else main_menu(),
+        reply_markup=payment_success_kb(),
     )
+    if user:
+        await message.answer("Готово — выбирай, что смотреть дальше 👇", reply_markup=menu_for(user, cfg))
     log.info("Платёж %s: +%s просмотров пользователю %s", payment.telegram_payment_charge_id, views, user_id)
 
 
@@ -159,5 +165,5 @@ async def pay_info(call: CallbackQuery, cfg: Config) -> None:
     await call.answer()
     if call.message:
         await call.message.answer(
-            f"Пакет: {cfg.pay_pack_size} просмотров — {price_label(cfg)}"
+            "Открой магазин, чтобы посмотреть пакеты и точную цену оплаты."
         )

@@ -46,12 +46,17 @@ class ShopPack:
 
     def line(self, cfg: Config) -> str:
         return (
-            f"• {self.views} просмотров — {self.usd_label(cfg)} "
+            f"• {self.views} просмотров — {self.pay_label(cfg)} ({self.usd_label(cfg)}) "
             f"{self.discount_label()}"
         )
 
     def button(self, cfg: Config) -> str:
-        return f"{self.views} просм. — {self.usd_label(cfg)} {self.discount_label()}"
+        return f"{self.views} просм. — {self.pay_label(cfg)} {self.discount_label()}"
+
+    def pay_label(self, cfg: Config) -> str:
+        if cfg.payment_mode == "provider":
+            return f"{self.price_rub} ₽"
+        return f"{self.stars(cfg)} ⭐"
 
 
 PACKS: tuple[ShopPack, ...] = (

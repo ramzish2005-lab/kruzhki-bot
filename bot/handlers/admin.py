@@ -50,6 +50,11 @@ async def cmd_funnel(message: Message, cfg: Config, db: Database) -> None:
     from ..db import iso, utcnow
     recent = await db.funnel(iso(utcnow() - timedelta(days=30)))
     total = await db.funnel()
+    recent_purchase = await db.purchase_funnel(iso(utcnow() - timedelta(days=30)))
+    total_purchase = await db.purchase_funnel()
+    def stage(data, name):
+        count, people = data.get(name, (0, 0))
+        return f"{count} событий / {people} пользователей"
     await message.answer(
         "📊 <b>Воронка за 30 дней</b>\n"
         f"Зарегистрировались: {recent['registered']}\n"
@@ -58,7 +63,18 @@ async def cmd_funnel(message: Message, cfg: Config, db: Database) -> None:
         f"Покупатели: {recent['buyers']}\n\n"
         "<b>За всё время</b>\n"
         f"Регистрации: {total['registered']} · просмотрели: {total['viewed']}\n"
-        f"Приглашённые: {total['invited']} · покупатели: {total['buyers']}"
+        f"Приглашённые: {total['invited']} · покупатели: {total['buyers']}\n\n"
+        "<b>Покупка за 30 дней</b>\n"
+        f"Гейт: {stage(recent_purchase, 'gate_shown')}\n"
+        f"Магазин: {stage(recent_purchase, 'shop_opened')}\n"
+        f"Пакет: {stage(recent_purchase, 'package_selected')}\n"
+        f"Счёт: {stage(recent_purchase, 'invoice_created')}\n"
+        f"Оплата: {stage(recent_purchase, 'payment_completed')}\n\n"
+        "<b>Покупка за всё время</b>\n"
+        f"Гейт: {stage(total_purchase, 'gate_shown')} · магазин: {stage(total_purchase, 'shop_opened')}\n"
+        f"Пакет: {stage(total_purchase, 'package_selected')}\n"
+        f"Счёт: {stage(total_purchase, 'invoice_created')}\n"
+        f"Оплата: {stage(total_purchase, 'payment_completed')}"
     )
 
 

@@ -83,6 +83,8 @@ async def cb_crypto_pay(
     if existing is not None and existing.amount == amount and existing.pay_url:
         await call.answer("Счёт уже создан — оплати по кнопке ниже")
         await _send_invoice(bot, user.user_id, existing.pay_url, what, amount, existing.asset, purpose, target_id)
+        if purpose in {"views", "shop"}:
+            await db.track_purchase_event(user.user_id, "invoice_created", views, "crypto", callback_data.source)
         return
 
     try:
@@ -118,9 +120,10 @@ async def cb_crypto_pay(
         asset=asset,
         pay_url=url,
     )
-
     await call.answer()
     await _send_invoice(bot, user.user_id, url, what, amount, asset, purpose, target_id)
+    if purpose in {"views", "shop"}:
+        await db.track_purchase_event(user.user_id, "invoice_created", views, "crypto", callback_data.source)
 
 
 async def _send_invoice(
